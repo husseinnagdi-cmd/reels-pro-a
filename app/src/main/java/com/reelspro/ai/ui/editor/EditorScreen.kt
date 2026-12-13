@@ -504,15 +504,15 @@ private fun ToolsPanel(
             .padding(bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP) { onTool(EditorTool.CLIP) }
+        ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP, Modifier.testTag("toolClip")) { onTool(EditorTool.CLIP) }
         ToolTab(Icons.Filled.GraphicEq, stringResource(R.string.tool_cut), tool == EditorTool.CUT, Modifier.testTag("toolCut")) { onTool(EditorTool.CUT) }
-        ToolTab(Icons.Filled.ViewAgenda, stringResource(R.string.tool_split), tool == EditorTool.SPLIT) { onTool(EditorTool.SPLIT) }
-        ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT) { onTool(EditorTool.TEXT) }
-        ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO) { onTool(EditorTool.AUDIO) }
-        ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
-        ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR) { onTool(EditorTool.COLOR) }
-        ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS) { onTool(EditorTool.CANVAS) }
-        ToolTab(Icons.Filled.Insights, stringResource(R.string.tool_assist), tool == EditorTool.ASSIST) { onTool(EditorTool.ASSIST) }
+        ToolTab(Icons.Filled.ViewAgenda, stringResource(R.string.tool_split), tool == EditorTool.SPLIT, Modifier.testTag("toolSplit")) { onTool(EditorTool.SPLIT) }
+        ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT, Modifier.testTag("toolText")) { onTool(EditorTool.TEXT) }
+        ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO, Modifier.testTag("toolAudio")) { onTool(EditorTool.AUDIO) }
+        ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO, Modifier.testTag("toolLogo")) { onTool(EditorTool.LOGO) }
+        ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR, Modifier.testTag("toolColor")) { onTool(EditorTool.COLOR) }
+        ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS, Modifier.testTag("toolCanvas")) { onTool(EditorTool.CANVAS) }
+        ToolTab(Icons.Filled.Insights, stringResource(R.string.tool_assist), tool == EditorTool.ASSIST, Modifier.testTag("toolAssist")) { onTool(EditorTool.ASSIST) }
     }
     if (ui.silenceReview != null) {
         SilenceReviewPanel(vm, ui)
