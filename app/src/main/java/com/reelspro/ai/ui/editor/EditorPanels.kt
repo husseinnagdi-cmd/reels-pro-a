@@ -612,7 +612,17 @@ fun CanvasPanel(vm: EditorViewModel, ui: EditorUiState) {
                 label = { Text(stringResource(R.string.canvas_fit)) },
             )
         }
-        if (t.clips.any { FrameMath.hasPanRoom(it.source, t.ratio, t.mode) }) {
+        if (t.clips.any { !it.isImage && FrameMath.hasPanRoom(it.source, t.ratio, FrameMode.CROP) }) {
+            Label(stringResource(R.string.follow_title))
+            Hint(stringResource(R.string.follow_hint))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = vm::smartFollow) { Text(stringResource(R.string.follow_start)) }
+                if (t.clips.any { it.follow.isNotEmpty() }) {
+                    OutlinedButton(onClick = vm::stopFollow) { Text(stringResource(R.string.follow_stop)) }
+                }
+            }
+        }
+        if (t.clips.any { FrameMath.hasPanRoom(it.source, t.ratio, t.mode) && it.follow.isEmpty() }) {
             Label(stringResource(R.string.canvas_position))
             LtrSlider(value = t.pan, onChange = vm::updatePan, onDone = vm::commitCurrent)
         }

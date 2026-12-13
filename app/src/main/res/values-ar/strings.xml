@@ -296,4 +296,11 @@
     <string name="msg_captions_failed">التعرف على الكلام وقف بخطأ. جرّب تاني.</string>
     <string name="msg_captions_busy">التعرف على الكلام مشغول. جرّب تاني بعد شوية.</string>
     <string name="msg_captions_mic">التعرف على الكلام محتاج إذن الميكروفون، مع إن مفيش حاجة بتتسجل.</string>
+    <string name="follow_title">تأطير ذكي</string>
+    <string name="follow_hint">يخلي الوش، أو الحركة لو مفيش وش، جوه الكادر ويتحرك معاه بنعومة. بيشتغل على الموبايل.</string>
+    <string name="follow_start">تتبّع الشخص</string>
+    <string name="follow_stop">إيقاف التتبّع</string>
+    <string name="follow_working">بدوّر على الشخص… %1$d%%</string>
+    <string name="msg_follow_done">الكادر بقى يتابع الشخص</string>
+    <string name="msg_follow_none">مفيش حاجة تتتبّع: الكادر بيعرض الصورة كلها</string>
 </resources>

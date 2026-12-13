@@ -37,7 +37,15 @@ data class Clip(
     val transitionOut: Transition = Transition(),
     /** Voice clean-up on this clip's sound (see [VoiceEnhancer]). */
     val enhanceVoice: Boolean = false,
+    /**
+     * Smart reframe: where the crop window sits (0..1, like the timeline's pan), one value per
+     * [ReframeMath.STEP_MS] of source time from 0. Empty uses the timeline's fixed pan.
+     */
+    val follow: List<Float> = emptyList(),
 ) {
+    /** Pan at source time [sourceMs]: the smart reframe path when there is one, else [fallback]. */
+    fun panAt(sourceMs: Long, fallback: Float): Float = ReframeMath.panAt(follow, sourceMs, fallback)
+
     val isImage: Boolean get() = kindId == KIND_IMAGE
 
     /** Frame size after rotation; framing math works on this. */

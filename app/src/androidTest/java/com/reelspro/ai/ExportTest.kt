@@ -15,6 +15,7 @@ import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.AudioLevels
 import com.reelspro.ai.media.HighlightAnalyzer
+import com.reelspro.ai.media.ReframeAnalyzer
 import com.reelspro.ai.media.AudioDecoder
 import com.reelspro.ai.media.CaptionMaker
 import com.reelspro.ai.media.SpeechEngine
@@ -456,4 +457,30 @@ class ExportTest {
     }
 
     private companion object { const val TAG = "ExportTest" }
+
+    @Test
+    fun smartReframeFollowsTheMovingSubject() {
+        // follow.mp4: 640x360 gray, a white box circling around 78% from the left, 4 s.
+        val file = asset("follow.mp4")
+        val clip = Clip("f", Uri.fromFile(file).toString(), 4000, 640, 360)
+        val path = kotlinx.coroutines.runBlocking { ReframeAnalyzer.follow(context, clip, 9f / 16f) { } }
+        Log.i(TAG, "follow path ${path?.take(8)}")
+        assertTrue("found a path", !path.isNullOrEmpty())
+        val pan = clip.copy(follow = path!!).panAt(2000, 0.5f)
+        assertTrue("window moved right: pan $pan", pan > 0.65f)
+
+        fun brightShare(out: File): Float {
+            val b = frame(out, 2000)
+            var bright = 0
+            for (x in 0 until b.width) if (Color.red(b.getPixel(x, b.height / 2)) > 200) bright++
+            return bright.toFloat() / b.width
+        }
+        val fixed = export(Timeline(clips = listOf(clip), aspectId = "9:16", modeId = "crop"), "export-test-fixed.mp4")
+        val followed = export(Timeline(clips = listOf(clip.copy(follow = path)), aspectId = "9:16", modeId = "crop"), "export-test-follow.mp4")
+        val fixedShare = brightShare(fixed)
+        val followShare = brightShare(followed)
+        Log.i(TAG, "bright share fixed $fixedShare follow $followShare")
+        assertTrue("the centered frame misses the box: $fixedShare", fixedShare < 0.15f)
+        assertTrue("the following frame shows the box: $followShare", followShare > 0.3f)
+    }
 }

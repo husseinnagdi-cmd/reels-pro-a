@@ -181,6 +181,8 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     EditorMessage.CAPTIONS_FAILED -> R.string.msg_captions_failed
                     EditorMessage.CAPTIONS_BUSY -> R.string.msg_captions_busy
                     EditorMessage.CAPTIONS_MIC -> R.string.msg_captions_mic
+                    EditorMessage.FOLLOW_DONE -> R.string.msg_follow_done
+                    EditorMessage.FOLLOW_NONE -> R.string.msg_follow_none
                     EditorMessage.SILENCE_REMOVED, EditorMessage.RANGE_DELETED, EditorMessage.CAPTIONS_DONE -> R.string.msg_no_silence // handled above
                 }
             )
@@ -276,7 +278,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     onCaptions = onCaptions,
                 )
             }
-            if (ui.busy || ui.silenceBusy || ui.captionsBusy) {
+            if (ui.busy || ui.silenceBusy || ui.captionsBusy || ui.followBusy) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -288,6 +290,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                         CircularProgressIndicator()
                         if (ui.silenceBusy) Text(stringResource(R.string.silence_working))
                         if (ui.captionsBusy) Text(stringResource(R.string.captions_working, (ui.captionsProgress * 100).toInt()))
+                        if (ui.followBusy) Text(stringResource(R.string.follow_working, (ui.followProgress * 100).toInt()))
                     }
                 }
             }

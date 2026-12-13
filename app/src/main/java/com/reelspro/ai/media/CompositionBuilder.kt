@@ -116,7 +116,17 @@ object CompositionBuilder {
         val ratio = timeline.ratio
         if (timeline.mode == FrameMode.CROP) {
             val region = FrameMath.cropRegion(clip.source, ratio, timeline.pan)
-            if (!region.isFull) {
+            if (!region.isFull && clip.follow.isNotEmpty()) {
+                // Smart reframe: move the picture so the window's center lands in the middle,
+                // then cut a centered window of the same size.
+                val horizontal = region.width < 1f
+                val w = if (horizontal) region.width else region.height
+                video += FollowTransform(horizontal) { localMs ->
+                    val pan = clip.panAt(clip.trimStartMs + (localMs * clip.speed).toLong(), timeline.pan)
+                    (1f - w) * pan + w / 2f
+                }
+                video += if (horizontal) Crop(-w, w, -1f, 1f) else Crop(-1f, 1f, -w, w)
+            } else if (!region.isFull) {
                 val ndc = FrameMath.toNdc(region)
                 video += Crop(ndc.left, ndc.right, ndc.bottom, ndc.top)
             }
@@ -249,6 +259,25 @@ object CompositionBuilder {
             if (firstUs == C.TIME_UNSET || presentationTimeUs < firstUs) firstUs = presentationTimeUs
             val s = scaleAt((presentationTimeUs - firstUs) / 1000).coerceAtLeast(1f)
             return Matrix().apply { setScale(s, s) }
+        }
+    }
+
+    /**
+     * Shifts the frame so the point [centerAt] (0..1 from the left, or from the top, of the
+     * frame) lands in the middle; [centerAt] gets milliseconds from the start of the item.
+     */
+    private class FollowTransform(
+        private val horizontal: Boolean,
+        private val centerAt: (Long) -> Float,
+    ) : MatrixTransformation {
+        private var firstUs = C.TIME_UNSET
+        override fun getMatrix(presentationTimeUs: Long): Matrix {
+            if (firstUs == C.TIME_UNSET || presentationTimeUs < firstUs) firstUs = presentationTimeUs
+            val c = centerAt((presentationTimeUs - firstUs) / 1000)
+            // NDC: x grows to the right, y grows up (top of the frame is y = 1).
+            return Matrix().apply {
+                if (horizontal) setTranslate(1f - 2f * c, 0f) else setTranslate(0f, 2f * c - 1f)
+            }
         }
     }
 

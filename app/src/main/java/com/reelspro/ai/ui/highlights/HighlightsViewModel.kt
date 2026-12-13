@@ -13,6 +13,7 @@ import com.reelspro.ai.R
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.data.ProjectRepository
 import com.reelspro.ai.media.HighlightAnalyzer
+import com.reelspro.ai.media.ReframeAnalyzer
 import com.reelspro.core.Clip
 import com.reelspro.core.Highlight
 import com.reelspro.core.HighlightMath
@@ -134,13 +135,18 @@ class HighlightsViewModel(
             // More candidates than shown, so the reel can be filled.
             val candidates = HighlightMath.pick(s, _ui.value.mode, 20, minRelative = 0f)
             val pieces = HighlightMath.forReel(candidates, _ui.value.reelMs)
-            val clips = pieces.mapIndexed { i, h ->
+            val plain = pieces.mapIndexed { i, h ->
                 c.copy(
                     id = ProjectRepository.newId(),
                     trimStartMs = h.startMs,
                     trimEndMs = h.endMs,
                     transitionOut = if (i == pieces.lastIndex) Transition() else Transition(TransitionKind.FADE_BLACK.id, 400),
                 )
+            }
+            // A wide video gets smart reframe, so the action stays inside the 9:16 frame.
+            val clips = plain.map { piece ->
+                val path = runCatching { ReframeAnalyzer.follow(app, piece, 9f / 16f) {} }.getOrNull()
+                if (path.isNullOrEmpty()) piece else piece.copy(follow = path)
             }
             val name = app.getString(R.string.highlights_reel_name, baseName(), _ui.value.reelMs / 1000)
             val id = if (clips.isEmpty()) null

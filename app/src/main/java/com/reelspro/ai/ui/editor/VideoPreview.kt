@@ -80,7 +80,11 @@ fun VideoPreview(
         val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else maxW * 16f / 9f
         val (frameW, frameH) = FrameMath.fitFrame(maxW, maxH, ratio)
         if (frameW >= 1f && frameH >= 1f) {
-            val rect = FrameMath.contentRect(frameW, frameH, source, timeline.mode, timeline.pan)
+            val pan = clip?.let { c ->
+                timeline.locate(positionMs)?.takeIf { timeline.clips[it.index].id == c.id }
+                    ?.let { c.panAt(it.sourceMs, timeline.pan) }
+            } ?: timeline.pan
+            val rect = FrameMath.contentRect(frameW, frameH, source, timeline.mode, pan)
             val density = LocalDensity.current
             // Pixel positions inside the frame are absolute, also in the Arabic (RTL) layout.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

@@ -297,4 +297,11 @@
     <string name="msg_captions_failed">Speech recognition stopped with an error. Try again.</string>
     <string name="msg_captions_busy">Speech recognition is busy. Try again in a moment.</string>
     <string name="msg_captions_mic">Speech recognition needs the microphone permission, even though nothing is recorded.</string>
+    <string name="follow_title">Smart reframe</string>
+    <string name="follow_hint">Keeps the face, or else the action, inside the frame and moves smoothly with it. Works on the phone.</string>
+    <string name="follow_start">Follow the subject</string>
+    <string name="follow_stop">Stop following</string>
+    <string name="follow_working">Looking for the subject… %1$d%%</string>
+    <string name="msg_follow_done">The frame now follows the subject</string>
+    <string name="msg_follow_none">Nothing to follow: the frame already shows the whole picture</string>
 </resources>

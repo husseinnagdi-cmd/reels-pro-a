@@ -53,6 +53,7 @@ import com.reelspro.core.SilenceSettings
 import com.reelspro.core.FoundCut
 import com.reelspro.core.CaptionStyle
 import com.reelspro.ai.media.CaptionMaker
+import com.reelspro.ai.media.ReframeAnalyzer
 import com.reelspro.ai.media.SpeechException
 import com.reelspro.ai.media.SpeechSupport
 import com.reelspro.core.TextItem
@@ -88,7 +89,8 @@ data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
 
 /** Short messages shown at the bottom of the editor. */
 enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND, RANGE_DELETED, RANGE_TOO_SHORT, RANGE_ALL,
-    CAPTIONS_DONE, CAPTIONS_NONE, CAPTIONS_OLD_ANDROID, CAPTIONS_UNAVAILABLE, CAPTIONS_MODEL, CAPTIONS_FAILED, CAPTIONS_BUSY, CAPTIONS_MIC }
+    CAPTIONS_DONE, CAPTIONS_NONE, CAPTIONS_OLD_ANDROID, CAPTIONS_UNAVAILABLE, CAPTIONS_MODEL, CAPTIONS_FAILED, CAPTIONS_BUSY, CAPTIONS_MIC,
+    FOLLOW_DONE, FOLLOW_NONE }
 
 /** Pauses found in the sound. [removed] holds the indices of [cuts] that will be taken out. */
 data class SilenceReview(
@@ -139,6 +141,8 @@ data class EditorUiState(
     val captionLanguage: String = "ar-EG",
     val captionStyle: CaptionStyle = CaptionStyle.BOX,
     val captionsBusy: Boolean = false,
+    val followBusy: Boolean = false,
+    val followProgress: Float = 0f,
     val captionsProgress: Float = 0f,
     /** Waiting for the user to allow the phone's online speech service. */
     val captionsAskOnline: Boolean = false,
@@ -1060,7 +1064,40 @@ class EditorViewModel(
 
     // ---------- canvas ----------
 
-    fun setAspect(aspect: AspectPreset) = commit(_ui.value.timeline.copy(aspectId = aspect.id))
+    // A follow path is made for one frame shape, so a new shape drops it.
+    fun setAspect(aspect: AspectPreset) {
+        val t = _ui.value.timeline
+        if (t.aspectId == aspect.id) return
+        commit(t.copy(aspectId = aspect.id, clips = t.clips.map { it.copy(follow = emptyList()) }))
+    }
+
+    /** Smart reframe: every video clip follows its subject (face, or else movement) inside the frame. */
+    fun smartFollow() {
+        val start = _ui.value
+        if (start.followBusy || start.timeline.clips.isEmpty()) return
+        player.pause()
+        _ui.update { it.copy(followBusy = true, followProgress = 0f) }
+        viewModelScope.launch {
+            val t = start.timeline
+            val n = t.clips.size
+            val paths = t.clips.mapIndexed { i, clip ->
+                ReframeAnalyzer.follow(app, clip, t.ratio) { p -> _ui.update { it.copy(followProgress = (i + p) / n) } }
+            }
+            val cur = _ui.value.timeline
+            if (paths.all { it == null } || cur.clips.map { it.id } != t.clips.map { it.id }) {
+                _ui.update { it.copy(followBusy = false, message = EditorMessage.FOLLOW_NONE) }
+                return@launch
+            }
+            val byId = t.clips.zip(paths).associate { (c, p) -> c.id to p }
+            _ui.update { it.copy(followBusy = false, message = EditorMessage.FOLLOW_DONE) }
+            commit(cur.copy(modeId = FrameMode.CROP.id, clips = cur.clips.map { c -> byId[c.id]?.let { c.copy(follow = it) } ?: c }))
+        }
+    }
+
+    fun stopFollow() {
+        val t = _ui.value.timeline
+        commit(t.copy(clips = t.clips.map { it.copy(follow = emptyList()) }))
+    }
 
     fun setMode(mode: FrameMode) = commit(_ui.value.timeline.copy(modeId = mode.id))
 
