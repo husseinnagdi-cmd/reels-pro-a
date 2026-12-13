@@ -246,6 +246,7 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
 }
 
 /** Silence removal and voice clean-up, near the top so they are easy to find. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SmartSoundSection(vm: EditorViewModel, ui: EditorUiState, clip: Clip) {
     Column(
