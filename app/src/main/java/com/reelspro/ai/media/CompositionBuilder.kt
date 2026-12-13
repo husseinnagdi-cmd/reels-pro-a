@@ -201,7 +201,6 @@ object CompositionBuilder {
             )
             .build()
         return EditedMediaItem.Builder(mediaItem)
-            .setRemoveAudio(frame.volume <= 0f)
             .setEffects(Effects(audio, video))
             .build()
     }
@@ -231,21 +230,21 @@ object CompositionBuilder {
         val bottomFrame = ItemFrame(bottom, bottom.width.toFloat() / bottom.height, FrameMode.CROP, sp.bottomPan, sp.bottomZoom,
             overlays = false, fx = false, volume = sp.lowerVolume)
         val upper = timeline.clips.mapIndexed { i, c -> editedItem(timeline, i, c, topFrame, color, null) }
-        val black = blackImage(context)
-        val lower = SplitMath.segments(timeline.lower, timeline.totalMs).map { seg ->
+        // Gaps are a small black video with silent sound, so every item of the lower track has
+        // the same kind of tracks (Media3 refuses a track that switches from photo to video).
+        val black = blackVideo(context)
+        val lower = SplitMath.segments(timeline.lower, timeline.totalMs).flatMap { seg ->
             if (seg.isGap) {
-                val mi = MediaItem.Builder().setUri(Uri.fromFile(black)).setMimeType(MimeTypes.IMAGE_PNG)
-                    .setImageDurationMs(seg.lengthMs).build()
-                @Suppress("DEPRECATION")
-                EditedMediaItem.Builder(mi).setDurationUs(seg.lengthMs * 1000).setFrameRate(IMAGE_FPS)
-                    .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(bottom.width, bottom.height,
-                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))))
-                    .build()
+                generateSequence(0L) { it + BLACK_MS }.takeWhile { it < seg.lengthMs }.map { from ->
+                    val len = minOf(BLACK_MS, seg.lengthMs - from)
+                    val gap = Clip("gap", Uri.fromFile(black).toString(), BLACK_MS, 128, 128, trimEndMs = len, volume = 0f)
+                    editedItem(timeline, -1, gap, bottomFrame, null, null)
+                }.toList()
             } else {
                 val l = timeline.lower[seg.index].clip
                 // A clip pushed later by the one before is cut to fit its place.
                 val c = l.copy(trimEndMs = minOf(l.trimEndMs, l.trimStartMs + (seg.lengthMs * l.speed).toLong()))
-                editedItem(timeline, -1, c, bottomFrame, color, null)
+                listOf(editedItem(timeline, -1, c, bottomFrame, color, null))
             }
         }
         // Over the whole frame, after the two parts are joined.
@@ -284,16 +283,16 @@ object CompositionBuilder {
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings = if (inputId == 0) top else bottom
     }
 
-    /** A small black PNG for the parts of the lower track that have no clip. */
-    private fun blackImage(context: Context): File {
-        val f = File(context.cacheDir, "black-16.png")
+    /** The app's 30 s black clip (with silent sound), copied out of the APK once. */
+    private fun blackVideo(context: Context): File {
+        val f = File(context.cacheDir, "black-30s.mp4")
         if (!f.exists() || f.length() == 0L) {
-            val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
-            FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            context.assets.open("black.mp4").use { input -> FileOutputStream(f).use { input.copyTo(it) } }
         }
         return f
     }
 
+    private const val BLACK_MS = 30_000L
     private const val IMAGE_FPS = 30
     private const val SILENCE_MS = 10_000L
 
