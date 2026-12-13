@@ -4,29 +4,19 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
-import androidx.media3.common.Effect
-import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.Crop
-import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
-import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
-import com.reelspro.core.EditState
 import com.reelspro.core.ExportMath
 import com.reelspro.core.ExportResolution
-import com.reelspro.core.FrameMath
-import com.reelspro.core.FrameMode
+import com.reelspro.core.Timeline
 import com.reelspro.core.VideoCodec
-import com.reelspro.core.VideoSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,13 +47,13 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
     }
 
     data class Request(
-        val sourceUri: Uri,
-        val sourceSize: VideoSize,
-        val edit: EditState,
+        val timeline: Timeline,
         val resolution: ExportResolution,
         val codec: VideoCodec,
         val bitrateBps: Int,
         val fileName: String,
+        /** When set, the MP4 is kept at this path instead of going to the gallery (used by tests). */
+        val keepFile: File? = null,
     )
 
     private val _state = MutableStateFlow<State>(State.Idle)
@@ -78,11 +68,16 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
     fun start(request: Request) {
         if (transformer != null) return
         val dir = File(context.cacheDir, EXPORT_DIR).apply { mkdirs() }
-        val file = File(dir, request.fileName)
+        val file = request.keepFile ?: File(dir, request.fileName)
         if (file.exists()) file.delete()
         outputFile = file
 
-        val composition = buildComposition(request)
+        val composition = try {
+            CompositionBuilder.build(request.timeline, request.resolution.shortSide)
+        } catch (e: Exception) {
+            _state.value = State.Failed(e.message ?: e.javaClass.simpleName)
+            return
+        }
         val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
             .setRequestedVideoEncoderSettings(
                 VideoEncoderSettings.Builder().setBitrate(request.bitrateBps).build()
@@ -152,52 +147,16 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         cancel()
     }
 
-    private fun buildComposition(request: Request): Composition {
-        val edit = request.edit
-        val ratio = edit.aspect.ratioFor(request.sourceSize)
-        val out = FrameMath.outputSize(ratio, request.resolution.shortSide)
-
-        val videoEffects = mutableListOf<Effect>()
-        if (edit.mode == FrameMode.CROP) {
-            val region = FrameMath.cropRegion(request.sourceSize, ratio, edit.pan)
-            if (!region.isFull) {
-                val ndc = FrameMath.toNdc(region)
-                videoEffects += Crop(ndc.left, ndc.right, ndc.bottom, ndc.top)
-            }
-        }
-        videoEffects += Presentation.createForWidthAndHeight(
-            out.width,
-            out.height,
-            if (edit.mode == FrameMode.CROP) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            else Presentation.LAYOUT_SCALE_TO_FIT,
-        )
-
-        val mediaItem = MediaItem.Builder()
-            .setUri(request.sourceUri)
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(edit.trimStartMs)
-                    .setEndPositionMs(edit.trimEndMs)
-                    .build()
-            )
-            .build()
-
-        val edited = EditedMediaItem.Builder(mediaItem)
-            .setEffects(Effects(emptyList(), videoEffects))
-            .build()
-
-        // HDR phone recordings (e.g. HDR10+) are tone-mapped to SDR so the MP4 plays correctly everywhere.
-        return Composition.Builder(listOf(EditedMediaItemSequence(listOf(edited))))
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
-    }
-
     private fun onExportCompleted(request: Request) {
         val file = outputFile
         transformer = null
         pollJob?.cancel()
         _state.value = State.Running(progress = 100, etaMs = 0L)
         scope.launch {
+            if (request.keepFile != null && file != null) {
+                _state.value = State.Success(Uri.fromFile(file), file.length(), file.name)
+                return@launch
+            }
             _state.value = try {
                 requireNotNull(file) { "Missing output file" }
                 val size = file.length()

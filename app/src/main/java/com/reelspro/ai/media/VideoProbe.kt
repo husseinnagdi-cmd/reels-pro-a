@@ -8,7 +8,7 @@ import com.reelspro.core.VideoSize
 import java.io.File
 import kotlin.math.roundToInt
 
-data class VideoInfo(val durationMs: Long, val displaySize: VideoSize)
+data class VideoInfo(val durationMs: Long, val displaySize: VideoSize, val hasAudio: Boolean = true)
 
 /** Reads metadata and frames with the platform retriever; nothing is loaded fully into memory. */
 object VideoProbe {
@@ -22,8 +22,9 @@ object VideoProbe {
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val rotation = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             val duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val audio = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             if (w <= 0 || h <= 0 || duration <= 0L) null
-            else VideoInfo(duration, VideoSize.displayed(w, h, rotation))
+            else VideoInfo(duration, VideoSize.displayed(w, h, rotation), audio)
         } catch (e: Exception) {
             null
         } finally {

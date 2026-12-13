@@ -1,0 +1,258 @@
+package com.reelspro.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+/**
+ * One video clip on the main track. Times are in source milliseconds except where a name says
+ * "output": output time is what the viewer sees after the speed change.
+ */
+@Serializable
+data class Clip(
+    val id: String,
+    val uri: String,
+    val durationMs: Long,
+    /** Displayed size (rotation already applied). */
+    val width: Int,
+    val height: Int,
+    val hasAudio: Boolean = true,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = durationMs,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+) {
+    val source: VideoSize get() = VideoSize(width, height)
+    val trimmedMs: Long get() = trimEndMs - trimStartMs
+
+    /** Length of this clip in the exported video. */
+    val outputMs: Long get() = max(1L, (trimmedMs / speed.toDouble()).roundToLong())
+
+    /** Source position for an output offset inside this clip. */
+    fun sourceAt(outputOffsetMs: Long): Long =
+        (trimStartMs + outputOffsetMs.coerceIn(0L, outputMs) * speed.toDouble()).roundToLong()
+            .coerceIn(trimStartMs, trimEndMs)
+
+    /** Output offset inside this clip for a source position. */
+    fun outputOffsetOf(sourceMs: Long): Long =
+        ((sourceMs.coerceIn(trimStartMs, trimEndMs) - trimStartMs) / speed.toDouble()).roundToLong()
+}
+
+/** A text placed on the video. Times are timeline (output) milliseconds. */
+@Serializable
+data class TextItem(
+    val id: String,
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    /** Center of the text box, normalized to the output frame (0..1, y down). */
+    val x: Float = 0.5f,
+    val y: Float = 0.78f,
+    /** Font size as a fraction of the output frame height. */
+    val size: Float = 0.055f,
+    /** ARGB colors. */
+    val color: Int = 0xFFFFFFFF.toInt(),
+    val background: Int = 0x00000000,
+    val bold: Boolean = true,
+) {
+    val durationMs: Long get() = endMs - startMs
+    fun isVisibleAt(timeMs: Long): Boolean = timeMs in startMs until endMs
+}
+
+enum class LogoCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
+
+/** Logo / watermark image shown on the whole video. */
+@Serializable
+data class LogoItem(
+    /** Absolute path of a PNG copied into the app's private storage. */
+    val path: String,
+    /** Image size in pixels, used to keep its aspect ratio. */
+    val imageWidth: Int,
+    val imageHeight: Int,
+    val corner: LogoCorner = LogoCorner.TOP_RIGHT,
+    /** Logo width as a fraction of the output frame width. */
+    val size: Float = 0.2f,
+    val opacity: Float = 0.9f,
+)
+
+/** A complete non-destructive edit: the main track, texts, logo, color and canvas. */
+@Serializable
+data class Timeline(
+    val clips: List<Clip>,
+    val texts: List<TextItem> = emptyList(),
+    val logo: LogoItem? = null,
+    val color: ColorAdjust = ColorAdjust(),
+    val aspectId: String = AspectPreset.PORTRAIT_9_16.id,
+    val modeId: String = FrameMode.CROP.id,
+    val pan: Float = 0.5f,
+) {
+    val aspect: AspectPreset get() = AspectPreset.fromId(aspectId)
+    val mode: FrameMode get() = FrameMode.fromId(modeId)
+    val isEmpty: Boolean get() = clips.isEmpty()
+
+    /** Output ratio. ORIGINAL follows the first clip. */
+    val ratio: Float get() = clips.firstOrNull()?.let { aspect.ratioFor(it.source) } ?: (9f / 16f)
+
+    val totalMs: Long get() = clips.sumOf { it.outputMs }
+
+    /** Timeline start of each clip. */
+    val starts: List<Long>
+        get() {
+            var acc = 0L
+            return clips.map { c -> acc.also { acc += c.outputMs } }
+        }
+
+    fun startOf(index: Int): Long = clips.take(index).sumOf { it.outputMs }
+
+    /** Clip index and source position for a timeline time. */
+    fun locate(timeMs: Long): Location? {
+        if (clips.isEmpty()) return null
+        val t = timeMs.coerceIn(0L, totalMs)
+        var start = 0L
+        clips.forEachIndexed { i, c ->
+            val end = start + c.outputMs
+            if (t < end || i == clips.lastIndex) {
+                return Location(i, c.sourceAt(t - start), t - start)
+            }
+            start = end
+        }
+        return null
+    }
+
+    fun timelineTimeOf(index: Int, sourceMs: Long): Long =
+        startOf(index) + clips[index].outputOffsetOf(sourceMs)
+
+    fun textsAt(timeMs: Long): List<TextItem> = texts.filter { it.isVisibleAt(timeMs) }
+
+    /**
+     * Texts that show during clip [index], with their window in that clip's output time
+     * (0 = first frame of the clip).
+     */
+    fun textWindowsForClip(index: Int): List<TextWindow> {
+        val start = startOf(index)
+        val end = start + clips[index].outputMs
+        return texts.mapNotNull { t ->
+            val s = max(t.startMs, start)
+            val e = min(t.endMs, end)
+            if (e > s) TextWindow(t, s - start, e - start) else null
+        }
+    }
+
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        fun fromJson(text: String): Timeline = json.decodeFromString(serializer(), text)
+    }
+}
+
+data class Location(val index: Int, val sourceMs: Long, val offsetMs: Long)
+
+data class TextWindow(val item: TextItem, val startMs: Long, val endMs: Long)
+
+/** Pure editing operations. Each returns a new valid timeline. */
+object TimelineOps {
+    const val MIN_SPLIT_MS = 200L
+    const val MIN_TEXT_MS = 100L
+    const val MIN_SPEED = 0.1f
+    const val MAX_SPEED = 10f
+    const val MAX_VOLUME = 2f
+    const val DEFAULT_TEXT_MS = 3000L
+
+    fun addClips(t: Timeline, newClips: List<Clip>, at: Int = t.clips.size): Timeline {
+        val i = at.coerceIn(0, t.clips.size)
+        return normalize(t.copy(clips = t.clips.take(i) + newClips + t.clips.drop(i)))
+    }
+
+    /** Splits the clip under [timeMs]. Returns null when too close to a clip edge. */
+    fun split(t: Timeline, timeMs: Long, newId: () -> String): SplitResult? {
+        val loc = t.locate(timeMs) ?: return null
+        val c = t.clips[loc.index]
+        val cut = loc.sourceMs
+        if (cut - c.trimStartMs < MIN_SPLIT_MS || c.trimEndMs - cut < MIN_SPLIT_MS) return null
+        val first = c.copy(trimEndMs = cut)
+        val second = c.copy(id = newId(), trimStartMs = cut)
+        val clips = t.clips.toMutableList().apply {
+            set(loc.index, first)
+            add(loc.index + 1, second)
+        }
+        return SplitResult(t.copy(clips = clips), loc.index + 1)
+    }
+
+    fun delete(t: Timeline, index: Int): Timeline? {
+        if (t.clips.size <= 1 || index !in t.clips.indices) return null
+        return normalize(t.copy(clips = t.clips.filterIndexed { i, _ -> i != index }))
+    }
+
+    fun duplicate(t: Timeline, index: Int, newId: () -> String): Timeline {
+        if (index !in t.clips.indices) return t
+        val copy = t.clips[index].copy(id = newId())
+        return normalize(t.copy(clips = t.clips.toMutableList().apply { add(index + 1, copy) }))
+    }
+
+    /** Moves a clip by [delta] places. Returns the timeline and the clip's new index. */
+    fun move(t: Timeline, index: Int, delta: Int): Pair<Timeline, Int> {
+        if (index !in t.clips.indices) return t to index
+        val target = (index + delta).coerceIn(0, t.clips.lastIndex)
+        if (target == index) return t to index
+        val list = t.clips.toMutableList()
+        val c = list.removeAt(index)
+        list.add(target, c)
+        return t.copy(clips = list) to target
+    }
+
+    fun setTrim(t: Timeline, index: Int, startMs: Long, endMs: Long, movedStart: Boolean): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        val (s, e) = Trim.clamp(startMs, endMs, c.durationMs, movedStart)
+        return normalize(t.withClip(index, c.copy(trimStartMs = s, trimEndMs = e)))
+    }
+
+    fun setSpeed(t: Timeline, index: Int, speed: Float): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        return normalize(t.withClip(index, c.copy(speed = speed.coerceIn(MIN_SPEED, MAX_SPEED))))
+    }
+
+    fun setVolume(t: Timeline, index: Int, volume: Float): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        return t.withClip(index, c.copy(volume = volume.coerceIn(0f, MAX_VOLUME)))
+    }
+
+    fun addText(t: Timeline, atMs: Long, text: String, id: String): Timeline {
+        val total = t.totalMs
+        if (total <= 0L) return t
+        var start = atMs.coerceIn(0L, total)
+        if (total - start < MIN_TEXT_MS * 5) start = max(0L, total - DEFAULT_TEXT_MS)
+        val end = min(total, start + DEFAULT_TEXT_MS)
+        return t.copy(texts = t.texts + TextItem(id = id, text = text, startMs = start, endMs = end))
+    }
+
+    fun updateText(t: Timeline, item: TextItem): Timeline =
+        normalize(t.copy(texts = t.texts.map { if (it.id == item.id) item else it }))
+
+    fun deleteText(t: Timeline, id: String): Timeline = t.copy(texts = t.texts.filterNot { it.id == id })
+
+    /** Keeps texts inside the timeline and fixes their ranges after the length changed. */
+    fun normalize(t: Timeline): Timeline {
+        val total = t.totalMs
+        val texts = t.texts.mapNotNull { item ->
+            val s = item.startMs.coerceIn(0L, total)
+            val e = item.endMs.coerceIn(0L, total)
+            when {
+                e - s >= MIN_TEXT_MS -> item.copy(startMs = s, endMs = e)
+                total >= MIN_TEXT_MS -> {
+                    val ns = max(0L, min(s, total - MIN_TEXT_MS))
+                    item.copy(startMs = ns, endMs = ns + MIN_TEXT_MS)
+                }
+                else -> null
+            }
+        }.map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f)) }
+        return t.copy(texts = texts)
+    }
+
+    private fun Timeline.withClip(index: Int, clip: Clip): Timeline =
+        copy(clips = clips.toMutableList().apply { set(index, clip) })
+}
+
+data class SplitResult(val timeline: Timeline, val secondIndex: Int)

@@ -123,9 +123,9 @@ private fun SettingsContent(
     onDismiss: () -> Unit,
 ) {
     val settings = ui.exportSettings
-    val ratio = ui.edit.aspect.ratioFor(ui.sourceSize)
+    val ratio = ui.timeline.ratio
     val out = FrameMath.outputSize(ratio, settings.resolution.shortSide)
-    val estimate = ExportMath.estimateBytes(ui.edit.trimDurationMs, ExportMath.mbpsToBps(settings.bitrateMbps))
+    val estimate = ExportMath.estimateBytes(ui.durationMs, ExportMath.mbpsToBps(settings.bitrateMbps))
 
     Text(stringResource(R.string.export_title), style = MaterialTheme.typography.titleLarge)
     if (cancelled) {
@@ -189,7 +189,7 @@ private fun SettingsContent(
 
     Surface(shape = RoundedCornerShape(12.dp), color = RpColors.SurfaceHighest) {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.export_output, out.width, out.height, Formatting.time(ui.edit.trimDurationMs)))
+            Text(stringResource(R.string.export_output, out.width, out.height, Formatting.time(ui.durationMs)))
             Text(stringResource(R.string.export_estimate, Formatting.bytes(estimate)), color = RpColors.Electric)
         }
     }

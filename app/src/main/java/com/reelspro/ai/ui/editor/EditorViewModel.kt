@@ -12,20 +12,28 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.EncoderUtil
 import com.reelspro.ai.ReelsApp
-import com.reelspro.ai.data.editState
+import com.reelspro.ai.data.ProjectRepository
+import com.reelspro.ai.data.timeline
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.VideoProbe
 import com.reelspro.core.AspectPreset
+import com.reelspro.core.Clip
+import com.reelspro.core.ColorAdjust
 import com.reelspro.core.EditHistory
-import com.reelspro.core.EditState
 import com.reelspro.core.ExportMath
 import com.reelspro.core.ExportResolution
 import com.reelspro.core.FrameMode
+import com.reelspro.core.LogoCorner
+import com.reelspro.core.LogoItem
+import com.reelspro.core.TextItem
+import com.reelspro.core.Timeline
+import com.reelspro.core.TimelineOps
 import com.reelspro.core.Trim
 import com.reelspro.core.VideoCodec
 import com.reelspro.core.VideoSize
@@ -50,22 +58,42 @@ data class ExportSettings(
     val bitrateMbps: Float = 10f,
 )
 
+/** A few frames of one source video, with the source time of each frame. */
+data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
+
+/** Short messages shown at the bottom of the editor. */
+enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED }
+
 data class EditorUiState(
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
     val projectName: String = "",
-    val durationMs: Long = 0L,
-    val sourceSize: VideoSize = VideoSize(16, 9),
-    val edit: EditState = EditState(0L, 0L),
+    val timeline: Timeline = Timeline(clips = emptyList()),
+    val selectedClip: Int = 0,
+    val selectedTextId: String? = null,
+    /** Clip under the playhead (its size drives the preview framing). */
+    val playingClip: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val isPlaying: Boolean = false,
+    /** Playhead in timeline (output) time. */
     val positionMs: Long = 0L,
+    /** While a trim handle is dragged: the source time shown in the preview. */
+    val scrubSourceMs: Long? = null,
     val toolsVisible: Boolean = true,
-    val thumbnails: List<ImageBitmap> = emptyList(),
+    val busy: Boolean = false,
+    val filmstrips: Map<String, Filmstrip> = emptyMap(),
+    val message: EditorMessage? = null,
     val exportSettings: ExportSettings = ExportSettings(),
     val h265Supported: Boolean = false,
-)
+) {
+    val durationMs: Long get() = timeline.totalMs
+    val selected: Clip? get() = timeline.clips.getOrNull(selectedClip)
+    val selectedText: TextItem? get() = timeline.texts.firstOrNull { it.id == selectedTextId }
+    val previewSource: VideoSize
+        get() = timeline.clips.getOrNull(if (scrubSourceMs != null) selectedClip else playingClip)?.source
+            ?: timeline.clips.firstOrNull()?.source ?: VideoSize(9, 16)
+}
 
 @OptIn(UnstableApi::class)
 class EditorViewModel(
@@ -74,20 +102,27 @@ class EditorViewModel(
 ) : AndroidViewModel(app) {
 
     private val repository = app.repository
-    private val history = EditHistory(EditState(0L, 0L))
+    private val history = EditHistory(Timeline(clips = emptyList()))
     private val _ui = MutableStateFlow(EditorUiState())
     val ui: StateFlow<EditorUiState> = _ui.asStateFlow()
 
     val player: ExoPlayer = ExoPlayer.Builder(app).build()
     val exporter = VideoExporter(app, viewModelScope)
 
-    private var sourceUri: Uri? = null
     private var ticker: Job? = null
+
+    /** What the player currently holds, to avoid reloading it when only overlays change. */
+    private var loadedPlaylist: List<Triple<String, Long, Long>> = emptyList()
+    private var scrubbing = false
 
     init {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _ui.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!scrubbing) applyClipParams()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -110,30 +145,38 @@ class EditorViewModel(
             _ui.update { it.copy(loading = false, loadFailed = true) }
             return
         }
-        val uri = Uri.parse(project.sourceUri)
-        val info = withContext(Dispatchers.IO) { VideoProbe.probe(app, uri) }
-        if (info == null) {
+        val stored = project.timeline
+        // Re-read each video: it may have been edited or replaced since the project was saved.
+        val checked = withContext(Dispatchers.IO) {
+            stored.clips.map { c ->
+                val info = VideoProbe.probe(app, Uri.parse(c.uri)) ?: return@withContext null
+                val (s, e) = Trim.clamp(c.trimStartMs, c.trimEndMs.coerceAtMost(info.durationMs), info.durationMs, false)
+                c.copy(
+                    durationMs = info.durationMs,
+                    width = info.displaySize.width,
+                    height = info.displaySize.height,
+                    hasAudio = info.hasAudio,
+                    trimStartMs = s,
+                    trimEndMs = e,
+                )
+            }
+        }
+        if (checked == null || checked.isEmpty()) {
             _ui.update { it.copy(loading = false, loadFailed = true, projectName = project.name) }
             return
         }
-        sourceUri = uri
-        val duration = info.durationMs
-        val stored = project.editState
-        val (start, end) = Trim.clamp(stored.trimStartMs, stored.trimEndMs, duration, movedStart = false)
-        val edit = stored.copy(trimStartMs = start, trimEndMs = end)
-        history.reset(edit)
-
-        val resolution = ExportResolution.defaultFor(info.displaySize)
+        val timeline = TimelineOps.normalize(stored.copy(clips = checked))
+        history.reset(timeline)
+        val first = timeline.clips.first()
+        val resolution = ExportResolution.defaultFor(first.source)
         _ui.update {
             it.copy(
                 loading = false,
                 projectName = project.name,
-                durationMs = duration,
-                sourceSize = info.displaySize,
-                edit = edit,
+                timeline = timeline,
                 canUndo = false,
                 canRedo = false,
-                positionMs = edit.trimStartMs,
+                positionMs = 0L,
                 exportSettings = ExportSettings(
                     resolution = resolution,
                     codec = VideoCodec.H264,
@@ -141,41 +184,85 @@ class EditorViewModel(
                 ),
             )
         }
-
-        player.setMediaItem(MediaItem.fromUri(uri))
+        syncPlayer(timeline, keepTimeMs = 0L)
         player.prepare()
-        player.seekTo(edit.trimStartMs)
         startTicker()
-        loadThumbnails(uri, duration, info.displaySize)
+        timeline.clips.forEach { loadFilmstrip(it) }
+    }
+
+    // ---------- player ----------
+
+    private fun playlistOf(t: Timeline) = t.clips.map { Triple(it.uri, it.trimStartMs, it.trimEndMs) }
+
+    private fun mediaItemOf(c: Clip): MediaItem = MediaItem.Builder()
+        .setUri(Uri.parse(c.uri))
+        .setMediaId(c.id)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(c.trimStartMs)
+                .setEndPositionMs(c.trimEndMs)
+                .build()
+        )
+        .build()
+
+    /** Puts the timeline's clips in the player (only when they changed) and seeks to [keepTimeMs]. */
+    private fun syncPlayer(t: Timeline, keepTimeMs: Long) {
+        val playlist = playlistOf(t)
+        val loc = t.locate(keepTimeMs) ?: return
+        val offset = loc.sourceMs - t.clips[loc.index].trimStartMs
+        if (playlist != loadedPlaylist) {
+            loadedPlaylist = playlist
+            player.setMediaItems(t.clips.map(::mediaItemOf), loc.index, offset)
+        } else {
+            player.seekTo(loc.index, offset)
+        }
+        applyClipParams()
+        _ui.update { it.copy(positionMs = keepTimeMs.coerceIn(0L, t.totalMs), playingClip = loc.index) }
+    }
+
+    /** Speed and volume of the clip being played (the player has one setting for both). */
+    private fun applyClipParams() {
+        val t = _ui.value.timeline
+        val c = t.clips.getOrNull(player.currentMediaItemIndex) ?: return
+        player.playbackParameters = PlaybackParameters(c.speed)
+        player.volume = c.volume.coerceIn(0f, 1f)
+        _ui.update { it.copy(playingClip = player.currentMediaItemIndex) }
     }
 
     private fun startTicker() {
         ticker?.cancel()
         ticker = viewModelScope.launch {
             while (isActive) {
-                val edit = _ui.value.edit
-                var pos = player.currentPosition
-                if (player.isPlaying && pos >= edit.trimEndMs) {
-                    // Preview plays only the selected part, then loops back to its start.
-                    player.seekTo(edit.trimStartMs)
-                    pos = edit.trimStartMs
-                }
-                if (pos != _ui.value.positionMs) {
-                    _ui.update { it.copy(positionMs = pos.coerceIn(0L, it.durationMs)) }
+                if (!scrubbing) {
+                    val t = _ui.value.timeline
+                    val i = player.currentMediaItemIndex
+                    val c = t.clips.getOrNull(i)
+                    if (c != null) {
+                        val pos = t.timelineTimeOf(i, c.trimStartMs + player.currentPosition)
+                        if (pos != _ui.value.positionMs || i != _ui.value.playingClip) {
+                            _ui.update { it.copy(positionMs = pos, playingClip = i) }
+                        }
+                    }
                 }
                 delay(if (player.isPlaying) 33L else 150L)
             }
         }
     }
 
-    private fun loadThumbnails(uri: Uri, durationMs: Long, size: VideoSize) {
+    private fun loadFilmstrip(c: Clip) {
+        if (_ui.value.filmstrips.containsKey(c.uri)) return
         viewModelScope.launch {
-            val height = 96
-            val width = (height * size.ratio).roundToInt().coerceIn(32, 400)
+            val count = 12
+            val height = 72
+            val width = (height * c.source.ratio).roundToInt().coerceIn(24, 256)
             val frames = withContext(Dispatchers.IO) {
-                VideoProbe.stripFrames(app, uri, durationMs, count = 10, maxWidth = width, maxHeight = height)
+                VideoProbe.stripFrames(app, Uri.parse(c.uri), c.durationMs, count, width, height)
             }
-            _ui.update { it.copy(thumbnails = frames.map { bmp -> bmp.asImageBitmap() }) }
+            if (frames.isEmpty()) return@launch
+            val times = (0 until frames.size).map { i -> ((c.durationMs * (i + 0.5)) / frames.size).toLong() }
+            _ui.update {
+                it.copy(filmstrips = it.filmstrips + (c.uri to Filmstrip(times, frames.map { b -> b.asImageBitmap() })))
+            }
         }
     }
 
@@ -186,81 +273,304 @@ class EditorViewModel(
             player.pause()
             return
         }
-        val edit = _ui.value.edit
-        val pos = player.currentPosition
-        if (player.playbackState == Player.STATE_ENDED || pos < edit.trimStartMs || pos >= edit.trimEndMs - 30) {
-            player.seekTo(edit.trimStartMs)
+        val ui = _ui.value
+        if (player.playbackState == Player.STATE_ENDED || ui.positionMs >= ui.durationMs - 40) {
+            seekTo(0L)
         }
         player.play()
     }
 
     fun pause() = player.pause()
 
-    fun seekTo(ms: Long) {
-        val target = ms.coerceIn(0L, _ui.value.durationMs)
-        player.seekTo(target)
-        _ui.update { it.copy(positionMs = target) }
+    fun seekTo(timeMs: Long) {
+        val t = _ui.value.timeline
+        val target = timeMs.coerceIn(0L, t.totalMs)
+        val loc = t.locate(target) ?: return
+        player.seekTo(loc.index, loc.sourceMs - t.clips[loc.index].trimStartMs)
+        _ui.update { it.copy(positionMs = target, playingClip = loc.index) }
+        applyClipParams()
     }
 
-    // ---------- editing ----------
+    // ---------- selection ----------
 
-    /** Live update while a trim handle is dragged; [commitEdit] records it for undo. */
-    fun updateTrim(startMs: Long, endMs: Long, movedStart: Boolean) {
-        val state = _ui.value
-        val (s, e) = Trim.clamp(startMs, endMs, state.durationMs, movedStart)
-        player.pause()
-        player.seekTo(if (movedStart) s else e)
-        _ui.update { it.copy(edit = it.edit.copy(trimStartMs = s, trimEndMs = e), positionMs = if (movedStart) s else e) }
+    fun selectClip(index: Int) {
+        if (index !in _ui.value.timeline.clips.indices) return
+        _ui.update { it.copy(selectedClip = index) }
     }
 
-    fun setTrimStartAtPlayhead() {
-        val state = _ui.value
-        val (s, e) = Trim.clamp(state.positionMs, state.edit.trimEndMs, state.durationMs, movedStart = true)
-        commit(state.edit.copy(trimStartMs = s, trimEndMs = e))
-    }
-
-    fun setTrimEndAtPlayhead() {
-        val state = _ui.value
-        val (s, e) = Trim.clamp(state.edit.trimStartMs, state.positionMs, state.durationMs, movedStart = false)
-        commit(state.edit.copy(trimStartMs = s, trimEndMs = e))
-    }
-
-    fun setAspect(aspect: AspectPreset) = commit(_ui.value.edit.copy(aspect = aspect))
-
-    fun setMode(mode: FrameMode) = commit(_ui.value.edit.copy(mode = mode))
-
-    fun updatePan(pan: Float) {
-        _ui.update { it.copy(edit = it.edit.copy(pan = pan.coerceIn(0f, 1f))) }
-    }
-
-    fun commitEdit() = commit(_ui.value.edit)
-
-    fun undo() {
-        history.undo()?.let { applyRestored(it) }
-    }
-
-    fun redo() {
-        history.redo()?.let { applyRestored(it) }
-    }
+    fun selectText(id: String?) = _ui.update { it.copy(selectedTextId = id) }
 
     fun toggleTools() = _ui.update { it.copy(toolsVisible = !it.toolsVisible) }
 
-    private fun commit(edit: EditState) {
-        val changed = history.push(edit)
-        _ui.update { it.copy(edit = edit, canUndo = history.canUndo, canRedo = history.canRedo) }
-        if (changed) persist(edit)
+    fun clearMessage() = _ui.update { it.copy(message = null) }
+
+    // ---------- clips ----------
+
+    fun addClips(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val clips = uris.mapNotNull { repository.probeClip(it) }
+            if (clips.isEmpty()) {
+                _ui.update { it.copy(busy = false, message = EditorMessage.IMPORT_FAILED) }
+                return@launch
+            }
+            val ui = _ui.value
+            val at = (ui.selectedClip + 1).coerceIn(0, ui.timeline.clips.size)
+            val t = TimelineOps.addClips(ui.timeline, clips, at)
+            commit(t, keepTimeMs = t.startOf(at), select = at)
+            _ui.update { it.copy(busy = false, message = if (clips.size < uris.size) EditorMessage.IMPORT_FAILED else null) }
+            clips.forEach { loadFilmstrip(it) }
+        }
     }
 
-    private fun applyRestored(edit: EditState) {
-        _ui.update { it.copy(edit = edit, canUndo = history.canUndo, canRedo = history.canRedo) }
-        val pos = player.currentPosition
-        if (pos < edit.trimStartMs || pos > edit.trimEndMs) seekTo(edit.trimStartMs)
-        persist(edit)
+    fun splitAtPlayhead() {
+        val ui = _ui.value
+        val r = TimelineOps.split(ui.timeline, ui.positionMs, ProjectRepository::newId)
+        if (r == null) {
+            _ui.update { it.copy(message = EditorMessage.SPLIT_TOO_CLOSE) }
+            return
+        }
+        commit(r.timeline, keepTimeMs = ui.positionMs, select = r.secondIndex)
+    }
+
+    fun deleteClip() {
+        val ui = _ui.value
+        val t = TimelineOps.delete(ui.timeline, ui.selectedClip)
+        if (t == null) {
+            _ui.update { it.copy(message = EditorMessage.LAST_CLIP) }
+            return
+        }
+        val select = ui.selectedClip.coerceAtMost(t.clips.lastIndex)
+        commit(t, keepTimeMs = t.startOf(select), select = select)
+    }
+
+    fun duplicateClip() {
+        val ui = _ui.value
+        val t = TimelineOps.duplicate(ui.timeline, ui.selectedClip, ProjectRepository::newId)
+        commit(t, keepTimeMs = t.startOf(ui.selectedClip + 1), select = ui.selectedClip + 1)
+    }
+
+    fun moveClip(delta: Int) {
+        val ui = _ui.value
+        val (t, index) = TimelineOps.move(ui.timeline, ui.selectedClip, delta)
+        commit(t, keepTimeMs = t.startOf(index), select = index)
+    }
+
+    /** Live speed while the slider moves; [commitSpeed] records it. */
+    fun previewSpeed(speed: Float) {
+        val ui = _ui.value
+        val t = TimelineOps.setSpeed(ui.timeline, ui.selectedClip, speed)
+        _ui.update { it.copy(timeline = t) }
+        applyClipParams()
+    }
+
+    fun commitSpeed() {
+        val ui = _ui.value
+        val loc = ui.timeline.startOf(ui.selectedClip)
+        commit(ui.timeline, keepTimeMs = loc)
+    }
+
+    fun setSpeed(speed: Float) {
+        val ui = _ui.value
+        val t = TimelineOps.setSpeed(ui.timeline, ui.selectedClip, speed)
+        commit(t, keepTimeMs = t.startOf(ui.selectedClip))
+    }
+
+    fun previewVolume(volume: Float) {
+        val ui = _ui.value
+        _ui.update { it.copy(timeline = TimelineOps.setVolume(ui.timeline, ui.selectedClip, volume)) }
+        applyClipParams()
+    }
+
+    fun commitVolume() = commit(_ui.value.timeline)
+
+    // ---------- trim (source time of the selected clip) ----------
+
+    /** Live update while a trim handle is dragged; the preview shows the handle's frame. */
+    fun updateTrim(startMs: Long, endMs: Long, movedStart: Boolean) {
+        val ui = _ui.value
+        val c = ui.selected ?: return
+        if (!scrubbing) {
+            scrubbing = true
+            player.pause()
+            loadedPlaylist = emptyList()
+            player.setMediaItem(MediaItem.fromUri(Uri.parse(c.uri)))
+            player.prepare()
+        }
+        val t = TimelineOps.setTrim(ui.timeline, ui.selectedClip, startMs, endMs, movedStart)
+        val nc = t.clips[ui.selectedClip]
+        val shown = if (movedStart) nc.trimStartMs else nc.trimEndMs
+        player.seekTo(shown)
+        _ui.update { it.copy(timeline = t, scrubSourceMs = shown) }
+    }
+
+    fun commitTrim() {
+        val ui = _ui.value
+        val shown = ui.scrubSourceMs
+        scrubbing = false
+        _ui.update { it.copy(scrubSourceMs = null) }
+        val c = ui.selected ?: return
+        val time = ui.timeline.timelineTimeOf(ui.selectedClip, (shown ?: c.trimStartMs).coerceIn(c.trimStartMs, c.trimEndMs))
+        commit(ui.timeline, keepTimeMs = time)
+    }
+
+    /** Tap / drag on the trim bar outside the handles: move the playhead inside the selected clip. */
+    fun seekInSelected(sourceMs: Long) {
+        val ui = _ui.value
+        val c = ui.selected ?: return
+        seekTo(ui.timeline.timelineTimeOf(ui.selectedClip, sourceMs.coerceIn(c.trimStartMs, c.trimEndMs)))
+    }
+
+    fun setTrimStartAtPlayhead() = trimAtPlayhead(start = true)
+    fun setTrimEndAtPlayhead() = trimAtPlayhead(start = false)
+
+    private fun trimAtPlayhead(start: Boolean) {
+        val ui = _ui.value
+        val loc = ui.timeline.locate(ui.positionMs) ?: return
+        if (loc.index != ui.selectedClip) return
+        val c = ui.timeline.clips[loc.index]
+        val t = if (start) TimelineOps.setTrim(ui.timeline, loc.index, loc.sourceMs, c.trimEndMs, true)
+        else TimelineOps.setTrim(ui.timeline, loc.index, c.trimStartMs, loc.sourceMs, false)
+        commit(t, keepTimeMs = t.startOf(loc.index) + if (start) 0 else t.clips[loc.index].outputMs - 1)
+    }
+
+    // ---------- texts ----------
+
+    fun addText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val ui = _ui.value
+        val id = ProjectRepository.newId()
+        commit(TimelineOps.addText(ui.timeline, ui.positionMs, clean, id))
+        _ui.update { it.copy(selectedTextId = id) }
+    }
+
+    fun updateText(item: TextItem) = commit(TimelineOps.updateText(_ui.value.timeline, item))
+
+    /** Live move while the text is dragged on the preview; [commitTextMove] records it. */
+    fun moveTextLive(id: String, x: Float, y: Float) {
+        val ui = _ui.value
+        val item = ui.timeline.texts.firstOrNull { it.id == id } ?: return
+        _ui.update { it.copy(timeline = TimelineOps.updateText(ui.timeline, item.copy(x = x, y = y))) }
+    }
+
+    fun commitTextMove() = commit(_ui.value.timeline)
+
+    fun setTextStartAtPlayhead() {
+        val ui = _ui.value
+        val item = ui.selectedText ?: return
+        val start = ui.positionMs
+        val end = if (item.endMs - start >= TimelineOps.MIN_TEXT_MS) item.endMs else start + item.durationMs
+        updateText(item.copy(startMs = start, endMs = end))
+    }
+
+    fun setTextEndAtPlayhead() {
+        val ui = _ui.value
+        val item = ui.selectedText ?: return
+        val end = ui.positionMs
+        if (end - item.startMs < TimelineOps.MIN_TEXT_MS) return
+        updateText(item.copy(endMs = end))
+    }
+
+    fun deleteText() {
+        val ui = _ui.value
+        val id = ui.selectedTextId ?: return
+        commit(TimelineOps.deleteText(ui.timeline, id))
+        _ui.update { it.copy(selectedTextId = null) }
+    }
+
+    // ---------- logo ----------
+
+    fun setLogoImage(uri: Uri) {
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val imported = repository.importLogo(uri)
+            _ui.update { it.copy(busy = false) }
+            if (imported == null) {
+                _ui.update { it.copy(message = EditorMessage.LOGO_FAILED) }
+                return@launch
+            }
+            val old = _ui.value.timeline.logo
+            val logo = old?.copy(path = imported.path, imageWidth = imported.imageWidth, imageHeight = imported.imageHeight)
+                ?: imported
+            commit(_ui.value.timeline.copy(logo = logo))
+        }
+    }
+
+    fun updateLogo(logo: LogoItem) = commit(_ui.value.timeline.copy(logo = logo))
+
+    fun updateLogoLive(logo: LogoItem) = _ui.update { it.copy(timeline = it.timeline.copy(logo = logo)) }
+
+    fun setLogoCorner(corner: LogoCorner) {
+        val logo = _ui.value.timeline.logo ?: return
+        updateLogo(logo.copy(corner = corner))
+    }
+
+    fun removeLogo() = commit(_ui.value.timeline.copy(logo = null))
+
+    // ---------- color ----------
+
+    fun setColorLive(color: ColorAdjust) = _ui.update { it.copy(timeline = it.timeline.copy(color = color)) }
+
+    fun setColor(color: ColorAdjust) = commit(_ui.value.timeline.copy(color = color))
+
+    // ---------- canvas ----------
+
+    fun setAspect(aspect: AspectPreset) = commit(_ui.value.timeline.copy(aspectId = aspect.id))
+
+    fun setMode(mode: FrameMode) = commit(_ui.value.timeline.copy(modeId = mode.id))
+
+    fun updatePan(pan: Float) = _ui.update { it.copy(timeline = it.timeline.copy(pan = pan.coerceIn(0f, 1f))) }
+
+    fun commitCurrent() = commit(_ui.value.timeline)
+
+    // ---------- history ----------
+
+    fun undo() {
+        history.undo()?.let { restored(it) }
+    }
+
+    fun redo() {
+        history.redo()?.let { restored(it) }
+    }
+
+    private fun restored(t: Timeline) {
+        val ui = _ui.value
+        _ui.update {
+            it.copy(
+                timeline = t,
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+                selectedClip = ui.selectedClip.coerceIn(0, (t.clips.size - 1).coerceAtLeast(0)),
+                selectedTextId = ui.selectedTextId?.takeIf { id -> t.texts.any { x -> x.id == id } },
+            )
+        }
+        syncPlayer(t, ui.positionMs.coerceAtMost(t.totalMs))
+        persist(t)
+    }
+
+    /**
+     * Records [t] for undo, saves it, and reloads the player when the clips changed.
+     * [keepTimeMs] is where the playhead goes afterwards.
+     */
+    private fun commit(t: Timeline, keepTimeMs: Long = _ui.value.positionMs, select: Int? = null) {
+        val changed = history.push(t)
+        _ui.update {
+            it.copy(
+                timeline = t,
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+                selectedClip = (select ?: it.selectedClip).coerceIn(0, (t.clips.size - 1).coerceAtLeast(0)),
+            )
+        }
+        syncPlayer(t, keepTimeMs.coerceIn(0L, t.totalMs))
+        if (changed) persist(t)
     }
 
     /** Autosave: every committed edit is written immediately, outliving this screen. */
-    private fun persist(edit: EditState) {
-        app.appScope.launch { repository.saveEdit(projectId, edit) }
+    private fun persist(t: Timeline) {
+        app.appScope.launch { repository.saveTimeline(projectId, t) }
     }
 
     // ---------- export ----------
@@ -278,21 +588,21 @@ class EditorViewModel(
 
     fun setExportBitrate(mbps: Float) = _ui.update {
         val clean = (mbps * 2).roundToInt() / 2f
-        it.copy(exportSettings = it.exportSettings.copy(
-            bitrateMbps = clean.coerceIn(ExportMath.MIN_BITRATE_MBPS, ExportMath.MAX_BITRATE_MBPS)
-        ))
+        it.copy(
+            exportSettings = it.exportSettings.copy(
+                bitrateMbps = clean.coerceIn(ExportMath.MIN_BITRATE_MBPS, ExportMath.MAX_BITRATE_MBPS)
+            )
+        )
     }
 
     fun startExport() {
-        val uri = sourceUri ?: return
         val state = _ui.value
+        if (state.timeline.isEmpty) return
         player.pause()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         exporter.start(
             VideoExporter.Request(
-                sourceUri = uri,
-                sourceSize = state.sourceSize,
-                edit = state.edit,
+                timeline = state.timeline,
                 resolution = state.exportSettings.resolution,
                 codec = state.exportSettings.codec,
                 bitrateBps = ExportMath.mbpsToBps(state.exportSettings.bitrateMbps),

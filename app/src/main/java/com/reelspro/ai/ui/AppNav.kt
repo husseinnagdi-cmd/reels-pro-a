@@ -60,11 +60,12 @@ fun AppNav() {
     val importError = stringResource(R.string.error_import)
 
     // System photo picker: no storage permission needed, and only the chosen video is shared with the app.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+    // Several videos can be picked at once; they become clips in the order chosen.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.isNotEmpty()) {
             importing = true
             scope.launch {
-                val id = repository.createFromUri(uri)
+                val id = repository.createFromUris(uris)
                 importing = false
                 if (id != null) nav.navigate(Routes.editor(id))
                 else Toast.makeText(context, importError, Toast.LENGTH_LONG).show()
