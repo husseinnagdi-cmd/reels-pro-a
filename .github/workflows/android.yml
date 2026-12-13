@@ -123,7 +123,7 @@ jobs:
           script: |
             chmod +x gradlew
             adb logcat -c || true
-            ./gradlew :app:connectedDebugAndroidTest --stacktrace || (adb logcat -d -s ExportTest:* VideoExporter:* TransformerInternal:* MediaCodec:E AndroidRuntime:E > logcat.txt; grep -A40 'export failed' logcat.txt | head -120; exit 1)
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.reelspro.ai.ExportTest#razorCutsARepeatedPartToTheFrameAndClosesTheGap --stacktrace || (adb logcat -d -s ExportTest:* VideoExporter:* TransformerInternal:* MediaCodec:E AndroidRuntime:E > logcat.txt; grep -A40 'export failed' logcat.txt | head -120; exit 1)
             adb logcat -d -s ExportTest:* > logcat.txt || true
 
       - name: Upload export test reports

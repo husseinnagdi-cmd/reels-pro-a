@@ -66,6 +66,15 @@ object Formatting {
         return if (tenths && h == 0L) "$base.$t" else base
     }
 
+    /** 0:04.23 style time with hundredths, for frame-precise cutting. */
+    fun precise(ms: Long): String {
+        val safe = ms.coerceAtLeast(0)
+        val m = safe / 60_000
+        val s = (safe % 60_000) / 1000
+        val c = (safe % 1000) / 10
+        return String.format(Locale.US, "%d:%02d.%02d", m, s, c)
+    }
+
     fun bytes(bytes: Long): String {
         if (bytes < 1024) return "$bytes B"
         val kb = bytes / 1024.0

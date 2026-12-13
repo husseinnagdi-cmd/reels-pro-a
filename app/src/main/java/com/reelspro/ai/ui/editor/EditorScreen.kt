@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -69,6 +70,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +86,7 @@ import com.reelspro.ai.ui.common.shareVideo
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.Formatting
 
-enum class EditorTool { CLIP, SPLIT, TEXT, AUDIO, LOGO, COLOR, CANVAS, ASSIST }
+enum class EditorTool { CLIP, CUT, SPLIT, TEXT, AUDIO, LOGO, COLOR, CANVAS, ASSIST }
 
 /** Home-screen shortcuts that open the editor on one tool. */
 const val START_SILENCE = "silence"
@@ -397,6 +399,15 @@ private fun EditorContent(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
+    val wave by vm.wave.collectAsStateWithLifecycle()
+    // The razor tool swaps the clip strip for a zoomed sound wave.
+    val timelineArea: @Composable () -> Unit = {
+        if (tool == EditorTool.CUT && ui.silenceReview == null) {
+            CutScrubber(vm, ui, wave, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        } else {
+            strip()
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
         if (landscape) {
@@ -404,7 +415,7 @@ private fun EditorContent(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     preview(Modifier.weight(1f).fillMaxWidth().padding(8.dp))
                     PlaybackRow(ui, vm::togglePlay)
-                    strip()
+                    timelineArea()
                 }
                 if (ui.toolsVisible) {
                     Column(
@@ -422,7 +433,7 @@ private fun EditorContent(
             Column(Modifier.fillMaxSize()) {
                 preview(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
                 PlaybackRow(ui, vm::togglePlay)
-                strip()
+                timelineArea()
                 if (ui.toolsVisible) {
                     Column(
                         Modifier
@@ -494,6 +505,7 @@ private fun ToolsPanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP) { onTool(EditorTool.CLIP) }
+        ToolTab(Icons.Filled.GraphicEq, stringResource(R.string.tool_cut), tool == EditorTool.CUT, Modifier.testTag("toolCut")) { onTool(EditorTool.CUT) }
         ToolTab(Icons.Filled.ViewAgenda, stringResource(R.string.tool_split), tool == EditorTool.SPLIT) { onTool(EditorTool.SPLIT) }
         ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT) { onTool(EditorTool.TEXT) }
         ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO) { onTool(EditorTool.AUDIO) }
@@ -507,7 +519,8 @@ private fun ToolsPanel(
         return
     }
     when (tool) {
-        EditorTool.CLIP -> ClipPanel(vm, ui)
+        EditorTool.CLIP -> ClipPanel(vm, ui, onOpenCut = { onTool(EditorTool.CUT) })
+        EditorTool.CUT -> CutPanel(vm, ui)
         EditorTool.SPLIT -> SplitPanel(vm, ui, onPickLower)
         EditorTool.TEXT -> TextPanel(vm, ui, onCaptions)
         EditorTool.AUDIO -> AudioPanel(vm, ui, onPickMusic, onRecord)

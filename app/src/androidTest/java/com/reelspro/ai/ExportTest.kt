@@ -37,6 +37,8 @@ import com.reelspro.core.LogoItem
 import com.reelspro.core.OverlayMath
 import com.reelspro.core.TextItem
 import com.reelspro.core.SplitMath
+import com.reelspro.core.RazorMath
+import com.reelspro.ai.ui.editor.EditorViewModel
 import com.reelspro.core.Drawing
 import com.reelspro.core.DrawKind
 import com.reelspro.core.Timeline
@@ -589,5 +591,97 @@ class ExportTest {
         Log.i(TAG, "red rows near the line: on $lineOn, off $lineOff")
         assertTrue("line shows at 2.0 s ($lineOn red rows)", lineOn >= 2)
         assertEquals("no line at 1.0 s", 0, lineOff)
+    }
+
+    /** Runs [block] on the main thread and returns what it gives. */
+    private fun <T> onMain(block: () -> T): T {
+        var r: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { r = runCatching(block) }
+        return r!!.getOrThrow()
+    }
+
+    private fun waitFor(what: String, timeoutMs: Long = 30_000, ok: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (onMain(ok)) return
+            Thread.sleep(100)
+        }
+        fail("Timed out waiting for $what")
+    }
+
+    @Test
+    fun razorCutsARepeatedPartToTheFrameAndClosesTheGap() {
+        // gap.mp4: tone 0-1 s, silence 1-2.5 s, tone 2.5-3.5 s (the "repeated sentence"). green.mp4 follows it.
+        val gap = asset("gap.mp4")
+        val green = asset("green.mp4")
+        val greenMs = meta(green, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        val t = Timeline(
+            clips = listOf(
+                Clip("a", Uri.fromFile(gap).toString(), 3500, 320, 240),
+                Clip("b", Uri.fromFile(green).toString(), greenMs, 320, 240),
+            ),
+            aspectId = "16:9",
+            modeId = "fit",
+        )
+        val app = context.applicationContext as ReelsApp
+        val id = kotlinx.coroutines.runBlocking { app.repository.createFromTimeline(t, "razor-test") }!!
+        val vm = onMain { EditorViewModel(app, id) }
+        try {
+            waitFor("the project to load") { !vm.ui.value.loading && vm.ui.value.timeline.clips.size == 2 }
+            val total = onMain { vm.ui.value.durationMs }
+
+            // The sound wave: loud where the tone is, flat in the pause.
+            onMain { vm.loadWave() }
+            waitFor("the sound wave") { vm.wave.value.containsKey(t.clips[0].uri) }
+            val loud = onMain { RazorMath.wave(vm.ui.value.timeline, vm.wave.value, EditorViewModel.WAVE_WINDOW_MS, 200, 800, 6).max() }
+            val quiet = onMain { RazorMath.wave(vm.ui.value.timeline, vm.wave.value, EditorViewModel.WAVE_WINDOW_MS, 1300, 2200, 6).max() }
+            Log.i(TAG, "razor wave loud $loud quiet $quiet")
+            assertTrue("tone shows on the wave: $loud", loud > 0.5f)
+            assertTrue("the pause is flat: $quiet", quiet < 0.25f)
+
+            // One frame forward from 1 s.
+            val fps = onMain { vm.fpsAt(1000) }
+            onMain { vm.seekTo(1000); vm.stepFrames(1) }
+            val stepped = onMain { vm.ui.value.positionMs }
+            Log.i(TAG, "razor fps $fps, one frame from 1000 -> $stepped")
+            assertEquals(RazorMath.step(1000, 1, fps, total), stepped)
+            assertTrue("one frame is a small step: $stepped", stepped in 1001..1100)
+
+            // Mark the second tone and 0.3 s of the green clip, nudge the end one frame and back, delete.
+            onMain {
+                vm.setCutEdge(true, 2500)
+                vm.setCutEdge(false, 3800)
+                vm.nudgeCutEdge(false, 1)
+                vm.nudgeCutEdge(false, -1)
+            }
+            val (a, b) = onMain { vm.ui.value.rangeStartMs!! to vm.ui.value.rangeEndMs!! }
+            Log.i(TAG, "razor marks $a..$b")
+            assertTrue("start on its frame: $a", abs(a - 2500) <= 40)
+            assertTrue("end back on its frame: $b", abs(b - 3800) <= 40)
+            onMain { vm.deleteRange() }
+            val cut = onMain { vm.ui.value.timeline }
+            assertEquals("the rest closes up", total - (b - a), cut.totalMs)
+            assertEquals(2, cut.clips.size)
+            assertEquals(null, onMain { vm.ui.value.rangeStartMs })
+
+            // Undo brings it back, deleting again cuts it again.
+            onMain { vm.undo() }
+            assertEquals(total, onMain { vm.ui.value.durationMs })
+            onMain { vm.setCutEdge(true, a); vm.setCutEdge(false, b); vm.deleteRange() }
+            val again = onMain { vm.ui.value.timeline }
+            assertEquals(cut.totalMs, again.totalMs)
+
+            val out = export(again, "export-test-razor.mp4")
+            val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            assertTrue("duration $duration ms, expected about ${again.totalMs}", abs(duration - again.totalMs) <= 200)
+            // Green straight after the cut, and the repeated tone is gone from the sound.
+            assertColor(Color.rgb(0, 192, 0), pixel(out, a + 300, 0.5f, 0.5f), "right after the cut")
+            val before = rms(out, 200, 800)
+            val after = rms(out, a + 100, a + 600)
+            Log.i(TAG, "razor rms before $before after $after")
+            assertTrue("the cut tone is gone: before $before after $after", after < before * 0.2)
+        } finally {
+            onMain { vm.player.release(); vm.lowerPlayer.release() }
+        }
     }
 }

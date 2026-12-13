@@ -48,6 +48,7 @@ import com.reelspro.core.FrameMode
 import com.reelspro.core.LogoCorner
 import com.reelspro.core.LogoItem
 import com.reelspro.core.MsRange
+import com.reelspro.core.RazorMath
 import com.reelspro.core.SilenceLevel
 import com.reelspro.core.SilenceMath
 import com.reelspro.core.SilenceSettings
@@ -140,6 +141,10 @@ data class EditorUiState(
     /** Part of the timeline picked to delete: its start and end (either may be unset). */
     val rangeStartMs: Long? = null,
     val rangeEndMs: Long? = null,
+    /** How much of the timeline the frame-precise cut view shows across its width. */
+    val cutSpanMs: Long = RazorMath.DEFAULT_SPAN_MS,
+    /** Listening to the result of a cut before making it: this part is jumped over. */
+    val cutPreview: MsRange? = null,
     /** Language for auto captions, as a BCP 47 tag. */
     val captionLanguage: String = "ar-EG",
     val captionStyle: CaptionStyle = CaptionStyle.BOX,
@@ -232,7 +237,8 @@ class EditorViewModel(
         })
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _ui.update { it.copy(isPlaying = isPlaying) }
+                // A pause by the user ends listening to a cut (a jump while playing does not pause).
+                _ui.update { it.copy(isPlaying = isPlaying, cutPreview = if (isPlaying || player.playbackState == Player.STATE_BUFFERING) it.cutPreview else null) }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -369,6 +375,15 @@ class EditorViewModel(
                         val pos = t.timelineTimeOf(i, c.trimStartMs + player.currentPosition)
                         if (pos != _ui.value.positionMs || i != _ui.value.playingClip) {
                             _ui.update { it.copy(positionMs = pos, playingClip = i) }
+                        }
+                        // Listening to a cut before making it: jump over the part.
+                        val cp = _ui.value.cutPreview
+                        if (cp != null && player.isPlaying && pos >= cp.startMs && pos < cp.endMs) {
+                            seekTo(cp.endMs)
+                        } else if (cp != null && player.isPlaying && pos > cp.endMs + CUT_PREROLL_MS) {
+                            // Heard enough of the join: stop there.
+                            player.pause()
+                            _ui.update { it.copy(cutPreview = null) }
                         }
                         // Listening to the review: jump over each pause that will be cut.
                         val review = _ui.value.silenceReview
@@ -739,7 +754,7 @@ class EditorViewModel(
         val ui = _ui.value
         val a = ui.rangeStartMs ?: return
         val b = ui.rangeEndMs ?: return
-        if (kotlin.math.abs(b - a) < TimelineOps.MIN_SPLIT_MS / 2) {
+        if (kotlin.math.abs(b - a) < RazorMath.MIN_CUT_MS) {
             _ui.update { it.copy(message = EditorMessage.RANGE_TOO_SHORT) }
             return
         }
@@ -751,8 +766,106 @@ class EditorViewModel(
         player.pause()
         val at = minOf(a, b).coerceAtMost(r.timeline.totalMs)
         commit(r.timeline, keepTimeMs = at, select = r.timeline.locate(at)?.index ?: 0)
-        _ui.update { it.copy(rangeStartMs = null, rangeEndMs = null, message = EditorMessage.RANGE_DELETED, messageArg = r.removedMs) }
+        _ui.update {
+            it.copy(rangeStartMs = null, rangeEndMs = null, cutPreview = null, message = EditorMessage.RANGE_DELETED, messageArg = r.removedMs)
+        }
     }
+
+    // ---------- frame-precise cut (razor) ----------
+
+    private val _wave = MutableStateFlow<Map<String, FloatArray>>(emptyMap())
+    /** Sound level of each source file, one value per [WAVE_WINDOW_MS], scaled so its loudest part is 1. */
+    val wave: StateFlow<Map<String, FloatArray>> = _wave.asStateFlow()
+    private val frameRates = mutableMapOf<String, Float>()
+    private var waveJob: Job? = null
+
+    /** Reads the sound wave (and frame rate) of every clip's file not read yet. */
+    fun loadWave() {
+        if (waveJob?.isActive == true) return
+        waveJob = viewModelScope.launch {
+            val todo = _ui.value.timeline.clips.filter { !it.isImage && it.uri !in _wave.value }.distinctBy { it.uri }
+            for (c in todo) {
+                val uri = Uri.parse(c.uri)
+                frameRates[c.uri] = withContext(Dispatchers.IO) { readFrameRate(uri) }
+                val levels = if (!c.hasAudio) null else withContext(Dispatchers.IO) {
+                    runCatching { AudioLevels.read(app, uri, 0L, c.durationMs, WAVE_WINDOW_MS) }.getOrNull()
+                }
+                val lv = levels ?: FloatArray(0)
+                val peak = (lv.maxOrNull() ?: 0f).coerceAtLeast(0.01f)
+                // Square root so quiet speech still shows, as editors draw it.
+                _wave.update { it + (c.uri to FloatArray(lv.size) { i -> kotlin.math.sqrt((lv[i] / peak).coerceIn(0f, 1f)) }) }
+            }
+        }
+    }
+
+    private fun readFrameRate(uri: Uri): Float {
+        val ex = android.media.MediaExtractor()
+        return try {
+            ex.setDataSource(app, uri, null)
+            (0 until ex.trackCount).map { ex.getTrackFormat(it) }
+                .firstOrNull { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                ?.let { f -> if (f.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) f.getNumber(android.media.MediaFormat.KEY_FRAME_RATE)?.toFloat() else null }
+                ?: RazorMath.DEFAULT_FPS
+        } catch (e: Exception) {
+            RazorMath.DEFAULT_FPS
+        } finally {
+            ex.release()
+        }
+    }
+
+    /** Frame rate of the clip at [timeMs] on the timeline. */
+    fun fpsAt(timeMs: Long): Float {
+        val t = _ui.value.timeline
+        val c = t.locate(timeMs)?.let { t.clips[it.index] } ?: return RazorMath.DEFAULT_FPS
+        return frameRates[c.uri] ?: RazorMath.DEFAULT_FPS
+    }
+
+    fun zoomCut(factor: Float) = _ui.update { it.copy(cutSpanMs = RazorMath.zoom(it.cutSpanMs, factor, it.durationMs)) }
+
+    fun setCutSpan(spanMs: Long) = _ui.update { it.copy(cutSpanMs = RazorMath.clampSpan(spanMs, it.durationMs)) }
+
+    /** Drag on the cut view: the picture follows, paused. */
+    fun scrubCut(timeMs: Long) {
+        if (player.isPlaying) player.pause()
+        _ui.update { it.copy(cutPreview = null) }
+        seekTo(timeMs.coerceIn(0L, _ui.value.durationMs))
+    }
+
+    /** One frame (or more) forward or back. */
+    fun stepFrames(frames: Int) {
+        val ui = _ui.value
+        scrubCut(RazorMath.step(ui.positionMs, frames, fpsAt(ui.positionMs), ui.durationMs))
+    }
+
+    /** Puts the start or the end of the part to delete at [timeMs] (on a frame). */
+    fun setCutEdge(start: Boolean, timeMs: Long) {
+        val ui = _ui.value
+        val ms = RazorMath.snap(timeMs, fpsAt(timeMs)).coerceIn(0L, ui.durationMs)
+        _ui.update { if (start) it.copy(rangeStartMs = ms, cutPreview = null) else it.copy(rangeEndMs = ms, cutPreview = null) }
+    }
+
+    /** Moves an edge by [frames] and shows that frame. */
+    fun nudgeCutEdge(start: Boolean, frames: Int) {
+        val ui = _ui.value
+        val from = (if (start) ui.rangeStartMs else ui.rangeEndMs) ?: ui.positionMs
+        val ms = RazorMath.step(from, frames, fpsAt(from), ui.durationMs)
+        setCutEdge(start, ms)
+        scrubCut(ms)
+    }
+
+    /** Plays from a little before the part, jumping over it, to hear the cut before making it. */
+    fun previewCut() {
+        val ui = _ui.value
+        val a = ui.rangeStartMs ?: return
+        val b = ui.rangeEndMs ?: return
+        val from = minOf(a, b)
+        val to = maxOf(a, b)
+        seekTo((from - CUT_PREROLL_MS).coerceAtLeast(0L))
+        _ui.update { it.copy(cutPreview = MsRange(from, to)) }
+        player.play()
+    }
+
+    fun stopCutPreview() = _ui.update { it.copy(cutPreview = null) }
 
     fun splitAtPlayhead() {
         val ui = _ui.value
@@ -1374,6 +1487,10 @@ class EditorViewModel(
 
     companion object {
         private const val MIN_LOWER_MS = 300L
+        /** One wave value per this many ms of source sound. */
+        const val WAVE_WINDOW_MS = 20
+        /** Listening to a cut starts this long before it. */
+        private const val CUT_PREROLL_MS = 2_000L
         /** How long a new drawing stays on screen (it can be changed after). */
         const val DRAWING_MS = 3_000L
 

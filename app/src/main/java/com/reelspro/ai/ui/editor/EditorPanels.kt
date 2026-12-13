@@ -64,6 +64,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.testTag
 import com.reelspro.ai.R
 import com.reelspro.ai.ui.common.aspectHint
 import com.reelspro.ai.ui.common.aspectLabel
@@ -86,10 +91,10 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ToolTab(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ToolTab(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier
+        modifier
             .clip(shape)
             .background(if (selected) RpColors.Purple.copy(alpha = 0.22f) else RpColors.SurfaceHigh)
             .border(BorderStroke(1.dp, if (selected) RpColors.Purple else RpColors.Outline), shape)
@@ -141,7 +146,7 @@ private fun speedLabel(speed: Float): String =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
+fun ClipPanel(vm: EditorViewModel, ui: EditorUiState, onOpenCut: () -> Unit) {
     val clip = ui.selected ?: return
     val index = ui.selectedClip
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +163,16 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
             ActionButton(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.clip_move_later), enabled = index < ui.timeline.clips.lastIndex) { vm.moveClip(1) }
             ActionButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.clip_rotate), onClick = vm::rotateClip)
         }
-        RangeSection(vm, ui)
+        // Cutting a part out (a repeated sentence, a mistake) has its own precise tool.
+        Button(
+            onClick = onOpenCut,
+            colors = ButtonDefaults.buttonColors(containerColor = RpColors.Magenta),
+            modifier = Modifier.fillMaxWidth().testTag("openCut"),
+        ) {
+            Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.cut_open))
+        }
         if (!clip.isImage && clip.hasAudio) SmartSoundSection(vm, ui, clip)
 
         Label(stringResource(if (clip.isImage) R.string.clip_photo_length else R.string.tool_trim))

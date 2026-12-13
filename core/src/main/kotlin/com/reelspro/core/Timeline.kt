@@ -392,7 +392,7 @@ object TimelineOps {
      * later texts and audio tracks move earlier with the video. Returns null when nothing would
      * be cut or nothing would be left.
      */
-    fun cut(t: Timeline, cuts: Map<Int, List<MsRange>>, newId: () -> String): SilenceResult? {
+    fun cut(t: Timeline, cuts: Map<Int, List<MsRange>>, newId: () -> String, minPieceMs: Long = MIN_SPLIT_MS): SilenceResult? {
         val clips = mutableListOf<Clip>()
         val removed = mutableListOf<MsRange>()
         var pieces = 0
@@ -408,12 +408,12 @@ object TimelineOps {
             val keep: List<MsRange>
             if (c.isImage) {
                 val left = c.trimmedMs - overlaps.sumOf { it.lengthMs }
-                keep = if (left >= MIN_SPLIT_MS) listOf(MsRange(c.trimStartMs, c.trimStartMs + left)) else emptyList()
+                keep = if (left >= minPieceMs) listOf(MsRange(c.trimStartMs, c.trimStartMs + left)) else emptyList()
                 // An image looks the same all along, so its cut is the same length, at the end.
                 val keptOut = if (keep.isEmpty()) 0L else c.copy(trimEndMs = keep[0].endMs).outputMs
                 removed += MsRange(clipStart + keptOut, clipStart + c.outputMs)
             } else {
-                keep = SilenceMath.keep(whole, cs).filter { it.lengthMs >= MIN_SPLIT_MS }
+                keep = SilenceMath.keep(whole, cs).filter { it.lengthMs >= minPieceMs }
                 SilenceMath.keep(whole, keep).forEach {
                     removed += MsRange(clipStart + c.outputOffsetOf(it.startMs), clipStart + c.outputOffsetOf(it.endMs))
                 }
@@ -443,10 +443,15 @@ object TimelineOps {
     }
 
     /** Deletes timeline time [fromMs]..[toMs], across clips. Null when nothing would be left. */
+    /**
+     * Deletes [fromMs]..[toMs] of the timeline, across clips, and closes the gap (ripple delete).
+     * Frame-precise: a piece shorter than [RazorMath.MIN_PIECE_MS] left at a clip edge goes too,
+     * and anything shorter than one frame is not a cut.
+     */
     fun deleteRange(t: Timeline, fromMs: Long, toMs: Long, newId: () -> String): SilenceResult? {
         val a = min(fromMs, toMs).coerceIn(0L, t.totalMs)
         val b = max(fromMs, toMs).coerceIn(0L, t.totalMs)
-        if (b - a < MIN_SPLIT_MS / 2) return null
+        if (b - a < RazorMath.MIN_CUT_MS) return null
         val cuts = mutableMapOf<Int, List<MsRange>>()
         var start = 0L
         t.clips.forEachIndexed { i, c ->
@@ -457,13 +462,13 @@ object TimelineOps {
                 var srcS = c.sourceAt(s - start)
                 var srcE = c.sourceAt(e - start)
                 // A sliver shorter than a piece would be left at an edge: take it too.
-                if (srcS - c.trimStartMs < MIN_SPLIT_MS) srcS = c.trimStartMs
-                if (c.trimEndMs - srcE < MIN_SPLIT_MS) srcE = c.trimEndMs
-                cuts[i] = listOf(MsRange(srcS, srcE))
+                if (srcS - c.trimStartMs < RazorMath.MIN_PIECE_MS) srcS = c.trimStartMs
+                if (c.trimEndMs - srcE < RazorMath.MIN_PIECE_MS) srcE = c.trimEndMs
+                if (srcE > srcS) cuts[i] = listOf(MsRange(srcS, srcE))
             }
             start = end
         }
-        return cut(t, cuts, newId)
+        return cut(t, cuts, newId, RazorMath.MIN_PIECE_MS)
     }
 
     fun addAudio(t: Timeline, item: AudioItem): Timeline = normalize(t.copy(audios = t.audios + item))

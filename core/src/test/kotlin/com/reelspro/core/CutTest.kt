@@ -32,8 +32,8 @@ class CutTest {
     @Test
     fun deleteBackwardsAndSliversAreTaken() {
         val t = Timeline(clips = listOf(video("a", 10_000)))
-        // 100 ms would be left at the start: it goes too.
-        val r = TimelineOps.deleteRange(t, 4_000, 100, ids)!!
+        // 60 ms would be left at the start: it goes too.
+        val r = TimelineOps.deleteRange(t, 4_000, 60, ids)!!
         assertEquals(1, r.timeline.clips.size)
         assertEquals(4_000L, r.timeline.clips[0].trimStartMs)
     }
