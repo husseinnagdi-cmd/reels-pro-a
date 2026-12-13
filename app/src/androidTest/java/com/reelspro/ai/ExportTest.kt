@@ -558,7 +558,23 @@ class ExportTest {
         // The text goes over the joined picture, at its own time.
         check(Color.YELLOW, 1000, 0.5f, 0.1f, "text at 1.0 s")
         check(Color.rgb(0, 192, 0), 2000, 0.5f, 0.1f, "no text at 2.0 s")
-        assertTrue(problems.joinToString("; "), problems.isEmpty())
+        if (problems.isNotEmpty()) {
+            // A picture of where each color landed, top to bottom, to see what went wrong.
+            val profile = listOf(200L, 1000L, 2800L).joinToString(" | ") { ms ->
+                val b = frame(out, ms)
+                "$ms ms ${b.width}x${b.height}: " + (0 until 12).joinToString(" ") { i ->
+                    val p = b.getPixel(b.width / 2, ((i + 0.5f) / 12f * b.height).toInt())
+                    when {
+                        Color.green(p) > 120 && Color.red(p) < 100 -> "G"
+                        Color.blue(p) > 120 && Color.red(p) < 100 -> "B"
+                        Color.red(p) > 150 && Color.green(p) > 150 -> "Y"
+                        maxOf(Color.red(p), Color.green(p), Color.blue(p)) < 40 -> "k"
+                        else -> "r${Color.red(p)}g${Color.green(p)}b${Color.blue(p)}"
+                    }
+                }
+            }
+            fail(problems.joinToString("; ") + " || " + profile)
+        }
 
         // The line is drawn across the middle of the lower half from 1.5 s to 2.5 s.
         fun redNearLine(atMs: Long): Int {
