@@ -174,7 +174,8 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         transformer = null
         pollJob?.cancel()
         outputFile?.delete()
-        val cause = e.cause?.message?.let { " / $it" } ?: ""
+        android.util.Log.e("VideoExporter", "export failed", e)
+        val cause = e.cause?.let { " / ${it.javaClass.simpleName}: ${it.message ?: ""}" } ?: ""
         _state.value = State.Failed("${e.errorCode}: ${e.message ?: ""}$cause")
     }
 
