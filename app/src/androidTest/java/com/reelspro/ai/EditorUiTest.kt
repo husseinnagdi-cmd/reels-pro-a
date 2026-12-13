@@ -7,6 +7,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -65,7 +67,12 @@ class EditorUiTest {
     }
 
     private fun tap(tag: String) {
-        rule.waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+        try {
+            rule.waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+        } catch (e: Throwable) {
+            rule.onRoot(useUnmergedTree = true).printToLog("EditorUiTree")
+            throw e
+        }
         rule.onNodeWithTag(tag).performScrollTo().performClick()
         rule.waitForIdle()
     }
