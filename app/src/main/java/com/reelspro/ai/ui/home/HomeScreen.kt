@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,7 +85,7 @@ fun HomeScreen(
         Feature(R.string.feature_auto_reels, Icons.Filled.AutoAwesome, phase = 5),
         Feature(R.string.feature_highlights, Icons.Filled.ContentCut, phase = 5),
         Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = 3),
-        Feature(R.string.feature_silence, Icons.Filled.VolumeOff, phase = 3),
+        Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = 3),
         Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = 6),
         Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = 6),
     )

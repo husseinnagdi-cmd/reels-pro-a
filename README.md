@@ -40,7 +40,8 @@ app/    تطبيق أندرويد: Compose + Material 3 + MVVM + Room + Media3
 ### على GitHub Actions (بدون تثبيت أي شيء)
 1. ارفع المجلد إلى مستودع على GitHub.
 2. يعمل ملف `.github/workflows/android.yml` تلقائيًا: يشغّل اختبارات `core` ثم يبني `app-debug.apk` و`app-release.apk`.
-3. حمّل الملف من صفحة التشغيل في تبويب Actions → Artifacts → `reels-pro-ai-apk`.
+3. مع كل رفع على فرع main يُنشر ملف `ReelsProAI-buildN.apk` في صفحة Releases بالمستودع، فتحمّله مباشرة من الهاتف.
+4. الملفات الكاملة (debug وrelease) موجودة أيضًا في Actions → التشغيل → Artifacts → `reels-pro-ai-apk`.
 
 ### على جهازك
 يحتاج JDK 17 وAndroid SDK (Platform 35). افتح المجلد في Android Studio، أو:
