@@ -266,23 +266,19 @@ object CompositionBuilder {
         return Composition.Builder(listOf(EditedMediaItemSequence(upper), EditedMediaItemSequence(lower)) + audioSequences)
             .experimentalSetForceAudioTrack(true)
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .setVideoCompositorSettings(SplitCompositorSettings(out, topH))
+            .setVideoCompositorSettings(SplitCompositorSettings(out))
             .setEffects(effects)
             .build()
     }
 
     /**
-     * Input 0 (the main clips) at the top edge, the lower track at the bottom edge. The
-     * compositor draws each input over the whole output, so each one is also scaled down to
-     * its share of the height.
+     * Input 0 (the main clips) at the top edge, the lower track at the bottom edge. Each input
+     * is already its part's size, and the compositor keeps that size within the output.
      */
-    private class SplitCompositorSettings(private val out: VideoSize, topH: Int) : VideoCompositorSettings {
-        private val topShare = topH.toFloat() / out.height
+    private class SplitCompositorSettings(private val out: VideoSize) : VideoCompositorSettings {
         private val top = OverlaySettings.Builder()
-            .setScale(1f, topShare)
             .setOverlayFrameAnchor(0f, 1f).setBackgroundFrameAnchor(0f, 1f).build()
         private val bottom = OverlaySettings.Builder()
-            .setScale(1f, 1f - topShare)
             .setOverlayFrameAnchor(0f, -1f).setBackgroundFrameAnchor(0f, -1f).build()
         override fun getOutputSize(inputSizes: List<Size>): Size = Size(out.width, out.height)
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings = if (inputId == 0) top else bottom
