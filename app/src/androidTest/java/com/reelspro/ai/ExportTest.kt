@@ -676,10 +676,17 @@ class ExportTest {
             assertTrue("duration $duration ms, expected about ${again.totalMs}", abs(duration - again.totalMs) <= 200)
             // Green straight after the cut, and the repeated tone is gone from the sound.
             assertColor(Color.rgb(0, 192, 0), pixel(out, a + 300, 0.5f, 0.5f), "right after the cut")
-            val before = rms(out, 200, 800)
+            // What plays right after the cut is the green clip's own sound from where the cut ended,
+            // not the repeated tone that was cut.
             val after = rms(out, a + 100, a + 600)
-            Log.i(TAG, "razor rms before $before after $after")
-            assertTrue("the cut tone is gone: before $before after $after", after < before * 0.2)
+            val greenFrom = b - 3500
+            val greenSound = rms(green, greenFrom + 100, greenFrom + 600)
+            val cutTone = rms(gap, 2600, 3100)
+            Log.i(TAG, "razor rms after $after green $greenSound tone $cutTone")
+            assertTrue(
+                "after the cut sounds like green ($greenSound), not the cut tone ($cutTone): $after",
+                abs(after - greenSound) < abs(after - cutTone),
+            )
         } finally {
             onMain { vm.player.release(); vm.lowerPlayer.release() }
         }
