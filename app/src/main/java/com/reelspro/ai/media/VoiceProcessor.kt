@@ -36,6 +36,8 @@ class VoiceProcessor(@Volatile var enabled: Boolean = true) : BaseAudioProcessor
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // An empty input can be the same shared empty buffer as the output: nothing to do.
+        if (!inputBuffer.hasRemaining()) return
         val fmt = inputAudioFormat
         val ch = fmt.channelCount
         val pcm16 = fmt.encoding == C.ENCODING_PCM_16BIT
@@ -47,7 +49,7 @@ class VoiceProcessor(@Volatile var enabled: Boolean = true) : BaseAudioProcessor
         val out = replaceOutputBuffer(inputBuffer.remaining())
         val enh = enhancer
         if (!on || enh == null || frames == 0) {
-            out.put(inputBuffer)
+            while (inputBuffer.hasRemaining()) out.put(inputBuffer.get())
             out.flip()
             return
         }
