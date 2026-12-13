@@ -1,0 +1,126 @@
+package com.reelspro.ai.ui
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.reelspro.ai.R
+import com.reelspro.ai.ReelsApp
+import com.reelspro.ai.ui.editor.EditorScreen
+import com.reelspro.ai.ui.home.HomeScreen
+import com.reelspro.ai.ui.projects.ProjectsScreen
+import com.reelspro.ai.ui.settings.SettingsScreen
+import kotlinx.coroutines.launch
+
+private object Routes {
+    const val HOME = "home"
+    const val PROJECTS = "projects"
+    const val SETTINGS = "settings"
+    const val EDITOR = "editor/{projectId}"
+    fun editor(id: Long) = "editor/$id"
+}
+
+@Composable
+fun AppNav() {
+    val nav = rememberNavController()
+    val context = LocalContext.current
+    val app = context.applicationContext as ReelsApp
+    val repository = app.repository
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+    val projectsFlow = remember { repository.observeProjects() }
+    val projects by projectsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val importError = stringResource(R.string.error_import)
+
+    // System photo picker: no storage permission needed, and only the chosen video is shared with the app.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            importing = true
+            scope.launch {
+                val id = repository.createFromUri(uri)
+                importing = false
+                if (id != null) nav.navigate(Routes.editor(id))
+                else Toast.makeText(context, importError, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val newProject: () -> Unit = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        NavHost(navController = nav, startDestination = Routes.HOME) {
+            composable(Routes.HOME) {
+                HomeScreen(
+                    projects = projects,
+                    onNewProject = newProject,
+                    onOpenProject = { nav.navigate(Routes.editor(it)) },
+                    onOpenProjects = { nav.navigate(Routes.PROJECTS) },
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                )
+            }
+            composable(Routes.PROJECTS) {
+                ProjectsScreen(
+                    projects = projects,
+                    repository = repository,
+                    onOpenProject = { nav.navigate(Routes.editor(it)) },
+                    onNewProject = newProject,
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(onBack = { nav.popBackStack() })
+            }
+            composable(
+                Routes.EDITOR,
+                arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("projectId") ?: 0L
+                EditorScreen(projectId = id, onBack = { nav.popBackStack() })
+            }
+        }
+
+        if (importing) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.7f))
+                    // Swallow taps while the video is being opened.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text(stringResource(R.string.importing))
+                }
+            }
+        }
+    }
+}

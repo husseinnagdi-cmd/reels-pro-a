@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rp_black">#FF000000</color>
+    <color name="rp_purple">#FF8B5CF6</color>
+    <color name="rp_electric">#FF22D3EE</color>
+    <color name="ic_launcher_background">#FF0B0614</color>
+</resources>
