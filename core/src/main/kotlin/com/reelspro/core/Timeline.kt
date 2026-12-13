@@ -82,6 +82,8 @@ data class TextItem(
     val color: Int = 0xFFFFFFFF.toInt(),
     val background: Int = 0x00000000,
     val bold: Boolean = true,
+    /** Made by auto captions; "make captions" again replaces these and leaves other texts alone. */
+    val caption: Boolean = false,
 ) {
     val durationMs: Long get() = endMs - startMs
     fun isVisibleAt(timeMs: Long): Boolean = timeMs in startMs until endMs
@@ -259,6 +261,32 @@ object TimelineOps {
 
     fun updateText(t: Timeline, item: TextItem): Timeline =
         normalize(t.copy(texts = t.texts.map { if (it.id == item.id) item else it }))
+
+    /** Replaces the auto captions with [captions] (timeline ms), leaving other texts as they are. */
+    fun setCaptions(t: Timeline, captions: List<SpeechSegment>, style: CaptionStyle, newId: () -> String): Timeline {
+        val lines = CaptionMath.tidy(captions, t.totalMs)
+        val items = lines.map {
+            TextItem(
+                id = newId(),
+                text = it.text,
+                startMs = it.startMs,
+                endMs = it.endMs,
+                y = 0.8f,
+                size = 0.045f,
+                color = style.color,
+                background = style.background,
+                bold = true,
+                caption = true,
+            )
+        }
+        return normalize(t.copy(texts = t.texts.filterNot { it.caption } + items))
+    }
+
+    /** Restyles the auto captions. */
+    fun setCaptionStyle(t: Timeline, style: CaptionStyle): Timeline =
+        t.copy(texts = t.texts.map { if (it.caption) it.copy(color = style.color, background = style.background) else it })
+
+    fun clearCaptions(t: Timeline): Timeline = t.copy(texts = t.texts.filterNot { it.caption })
 
     fun deleteText(t: Timeline, id: String): Timeline = t.copy(texts = t.texts.filterNot { it.id == id })
 
