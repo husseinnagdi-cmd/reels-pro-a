@@ -372,7 +372,7 @@ class ExportTest {
             val best = found.maxBy { it.score }
             assertTrue("$mode best moment covers the cheer: $best", best.startMs <= 25_000 && best.endMs >= 26_500)
         }
-        val pieces = HighlightMath.forReel(HighlightMath.pick(sig!!, HighlightMode.GENERAL, 20), 15_000)
+        val pieces = HighlightMath.forReel(HighlightMath.pick(sig!!, HighlightMode.GENERAL, 20, minRelative = 0f), 15_000)
         assertTrue("reel pieces $pieces", pieces.isNotEmpty())
         val clips = pieces.mapIndexed { i, h ->
             Clip("h$i", uri.toString(), 40_000, 160, 90, trimStartMs = h.startMs, trimEndMs = h.endMs,

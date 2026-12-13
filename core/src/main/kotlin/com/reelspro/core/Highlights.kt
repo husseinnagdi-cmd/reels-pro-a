@@ -115,8 +115,17 @@ object HighlightMath {
         }
     }
 
-    /** Up to [count] best moments, best first, not overlapping. */
-    fun pick(sig: MomentSignals, mode: HighlightMode, count: Int, lengthMs: Long = mode.lengthMs): List<Highlight> {
+    /**
+     * Up to [count] best moments, best first, not overlapping. Moments much weaker than the best
+     * one are left out, unless [minRelative] is lowered (a reel of a set length fills up with them).
+     */
+    fun pick(
+        sig: MomentSignals,
+        mode: HighlightMode,
+        count: Int,
+        lengthMs: Long = mode.lengthMs,
+        minRelative: Float = MIN_RELATIVE_SCORE,
+    ): List<Highlight> {
         val total = sig.durationMs
         if (total <= 0L || count <= 0) return emptyList()
         if (total <= lengthMs) return listOf(Highlight(0, total, 1f, total / 2))
@@ -133,7 +142,7 @@ object HighlightMath {
             if (peak < 0) break
             if (best.isNaN()) best = score[peak]
             val rel = if (best - lo <= 1e-6f) 1f else (score[peak] - lo) / (best - lo)
-            if (out.isNotEmpty() && rel < MIN_RELATIVE_SCORE) break
+            if (out.isNotEmpty() && rel < minRelative) break
             val peakMs = peak.toLong() * step + step / 2
             var start = peakMs - (lengthMs * mode.beforePeak).toLong()
             // Start on a scene cut when one is close before the planned start.

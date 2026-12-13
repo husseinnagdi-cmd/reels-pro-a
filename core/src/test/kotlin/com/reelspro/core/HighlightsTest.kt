@@ -90,4 +90,17 @@ class HighlightsTest {
         assertEquals(-20f, steps[0], 0.01f)
         assertEquals(0.5f, HighlightMath.frameDifference(IntArray(4) { 0 }, IntArray(4) { if (it < 2) 255 else 0 }), 1e-6f)
     }
+
+    @Test
+    fun reelFillsUpWithWeakerMoments() {
+        // One loud moment in a flat 60 s video: a 30 s reel still gets about 30 s.
+        val loud = FloatArray(120) { -45f }
+        for (i in 48..54) loud[i] = -10f
+        val sig = MomentSignals(500, loud, FloatArray(120) { 0.01f })
+        assertEquals(1, HighlightMath.pick(sig, HighlightMode.GENERAL, 20).size)
+        val all = HighlightMath.pick(sig, HighlightMode.GENERAL, 20, minRelative = 0f)
+        val reel = HighlightMath.forReel(all, 30_000)
+        assertTrue(reel.sumOf { it.lengthMs } in 26_000..30_000, "reel ${reel.sumOf { it.lengthMs }}")
+        assertTrue(reel.any { it.startMs <= 25_000 && it.endMs >= 27_000 }, "the loud moment is in: $reel")
+    }
 }

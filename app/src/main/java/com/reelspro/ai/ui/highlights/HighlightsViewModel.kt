@@ -132,7 +132,7 @@ class HighlightsViewModel(
         _ui.update { it.copy(creating = true) }
         viewModelScope.launch {
             // More candidates than shown, so the reel can be filled.
-            val candidates = HighlightMath.pick(s, _ui.value.mode, 20)
+            val candidates = HighlightMath.pick(s, _ui.value.mode, 20, minRelative = 0f)
             val pieces = HighlightMath.forReel(candidates, _ui.value.reelMs)
             val clips = pieces.mapIndexed { i, h ->
                 c.copy(
