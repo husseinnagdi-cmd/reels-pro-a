@@ -272,10 +272,14 @@ object CompositionBuilder {
             .build()
     }
 
-    /** Input 0 (the main clips) at the top edge, the lower track at the bottom edge. */
+    /**
+     * Input 0 (the main clips) at the top edge, the lower track at the bottom edge. The
+     * compositor works in GL texture space, where y grows towards the top of the picture
+     * stored upside down, so "top" here is the -1 edge.
+     */
     private class SplitCompositorSettings(private val out: VideoSize) : VideoCompositorSettings {
-        private val top = OverlaySettings.Builder().setOverlayFrameAnchor(0f, 1f).setBackgroundFrameAnchor(0f, 1f).build()
-        private val bottom = OverlaySettings.Builder().setOverlayFrameAnchor(0f, -1f).setBackgroundFrameAnchor(0f, -1f).build()
+        private val top = OverlaySettings.Builder().setOverlayFrameAnchor(0f, -1f).setBackgroundFrameAnchor(0f, -1f).build()
+        private val bottom = OverlaySettings.Builder().setOverlayFrameAnchor(0f, 1f).setBackgroundFrameAnchor(0f, 1f).build()
         override fun getOutputSize(inputSizes: List<Size>): Size = Size(out.width, out.height)
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings = if (inputId == 0) top else bottom
     }

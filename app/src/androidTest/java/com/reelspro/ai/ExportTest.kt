@@ -540,15 +540,25 @@ class ExportTest {
         val f = frame(out, 1000)
         assertTrue("portrait output, got ${f.width}x${f.height}", f.height > f.width)
 
+        // All checks are collected first so one run shows every value.
+        val problems = mutableListOf<String>()
+        fun check(expected: Int, atMs: Long, fx: Float, fy: Float, what: String) {
+            val p = pixel(out, atMs, fx, fy)
+            val ok = abs(Color.red(expected) - Color.red(p)) <= 60 && abs(Color.green(expected) - Color.green(p)) <= 60 &&
+                abs(Color.blue(expected) - Color.blue(p)) <= 60
+            if (!ok) problems += "$what: got r${Color.red(p)} g${Color.green(p)} b${Color.blue(p)}"
+        }
         // Talking clip on top for the whole video, match clip below only from 0.5 s to 2.5 s.
-        assertColor(Color.rgb(0, 192, 0), pixel(out, 1000, 0.5f, 0.3f), "talk on top at 1.0 s")
-        assertColor(Color.rgb(0, 0, 224), pixel(out, 1000, 0.5f, 0.85f), "match below at 1.0 s")
-        assertColor(Color.BLACK, pixel(out, 200, 0.5f, 0.85f), "nothing below at 0.2 s")
-        assertColor(Color.rgb(0, 192, 0), pixel(out, 200, 0.5f, 0.3f), "talk on top at 0.2 s")
-        assertColor(Color.BLACK, pixel(out, 2800, 0.5f, 0.85f), "nothing below at 2.8 s")
+        check(Color.rgb(0, 192, 0), 1000, 0.5f, 0.3f, "talk on top at 1.0 s")
+        check(Color.rgb(0, 0, 224), 1000, 0.5f, 0.85f, "match below at 1.0 s")
+        check(Color.BLACK, 200, 0.5f, 0.85f, "nothing below at 0.2 s")
+        check(Color.rgb(0, 192, 0), 200, 0.5f, 0.3f, "talk on top at 0.2 s")
+        check(Color.BLACK, 2800, 0.5f, 0.85f, "nothing below at 2.8 s")
+        check(Color.rgb(0, 192, 0), 2800, 0.5f, 0.05f, "talk at the very top at 2.8 s")
         // The text goes over the joined picture, at its own time.
-        assertColor(Color.YELLOW, pixel(out, 1000, 0.5f, 0.1f), "text at 1.0 s")
-        assertColor(Color.rgb(0, 192, 0), pixel(out, 2000, 0.5f, 0.1f), "no text at 2.0 s")
+        check(Color.YELLOW, 1000, 0.5f, 0.1f, "text at 1.0 s")
+        check(Color.rgb(0, 192, 0), 2000, 0.5f, 0.1f, "no text at 2.0 s")
+        assertTrue(problems.joinToString("; "), problems.isEmpty())
 
         // The line is drawn across the middle of the lower half from 1.5 s to 2.5 s.
         fun redNearLine(atMs: Long): Int {
