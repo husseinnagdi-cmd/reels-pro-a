@@ -67,13 +67,18 @@ class EditorUiTest {
         return kotlinx.coroutines.runBlocking { app.repository.createFromTimeline(t, "ui-test") }!!
     }
 
-    private fun tap(tag: String) {
+    private fun waitTag(tag: String, timeoutMs: Long = 20_000) {
+        android.util.Log.i("EditorUiTree", "step: wait for $tag")
         try {
-            rule.waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+            rule.waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMs)
         } catch (e: Throwable) {
             rule.onRoot(useUnmergedTree = true).printToLog("EditorUiTree")
             throw e
         }
+    }
+
+    private fun tap(tag: String) {
+        waitTag(tag)
         rule.onNodeWithTag(tag).performScrollTo().performClick()
         rule.waitForIdle()
     }
@@ -82,12 +87,12 @@ class EditorUiTest {
     fun everyToolOpensAndThePreciseCutWorksByTouch() {
         val id = project()
         rule.setContent { ReelsTheme { EditorScreen(projectId = id, onBack = {}) } }
-        rule.waitUntilAtLeastOneExists(hasTestTag("toolCut"), 30_000)
+        waitTag("toolCut", 30_000)
         Thread.sleep(1_500)
 
         // The precise cut, by its tab.
         tap("toolCut")
-        rule.waitUntilAtLeastOneExists(hasTestTag("cutScrubber"), 10_000)
+        waitTag("cutScrubber", 10_000)
         Thread.sleep(1_000) // the sound wave loads
         val scrubber = rule.onNodeWithTag("cutScrubber")
         scrubber.performTouchInput { swipeLeft() }
@@ -113,7 +118,7 @@ class EditorUiTest {
         }
         tap("toolClip")
         tap("openCut")
-        rule.waitUntilAtLeastOneExists(hasTestTag("cutScrubber"), 10_000)
+        waitTag("cutScrubber", 10_000)
         rule.waitForIdle()
     }
 }
