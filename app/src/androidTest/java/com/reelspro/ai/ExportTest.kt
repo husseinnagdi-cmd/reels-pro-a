@@ -483,4 +483,32 @@ class ExportTest {
         assertTrue("the centered frame misses the box: $fixedShare", fixedShare < 0.15f)
         assertTrue("the following frame shows the box: $followShare", followShare > 0.3f)
     }
+
+    @Test
+    fun coverIsDrawnAndSavedAndATemplateExports() {
+        val green = asset("green.mp4")
+        val r = MediaMetadataRetriever()
+        val frame = try { r.setDataSource(green.absolutePath); r.getScaledFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST, 1080, 1080)!! } finally { r.release() }
+        val cover = com.reelspro.ai.media.CoverRenderer.render(frame, com.reelspro.core.CoverShape.REEL, 0.5f,
+            "أجمل الأهداف", "Reels Pro", com.reelspro.core.CoverStyle.BOTTOM)
+        assertEquals(1080, cover.width)
+        assertEquals(1920, cover.height)
+        assertColor(Color.rgb(0, 192, 0), cover.getPixel(540, 300), "picture at the top")
+        var yellow = 0
+        for (y in 1200 until 1920 step 4) for (x in 0 until 1080 step 4) {
+            val p = cover.getPixel(x, y)
+            if (Color.red(p) > 200 && Color.green(p) > 170 && Color.blue(p) < 80) yellow++
+        }
+        assertTrue("the key word is drawn in yellow: $yellow", yellow > 50)
+        val uri = com.reelspro.ai.media.GallerySaver.saveImage(context, cover, "test_cover.jpg")
+        context.contentResolver.openInputStream(uri)!!.use { assertTrue(it.readBytes().size > 10_000) }
+        context.contentResolver.delete(uri, null, null)
+
+        val items = clips().map { it.copy(trimStartMs = 0, trimEndMs = it.durationMs, speed = 1f) }
+        val t = com.reelspro.core.TemplateMath.apply(com.reelspro.core.ReelTemplate.TOP_LIST, items,
+            com.reelspro.core.TemplateWords("Top", "Before", "After")) { java.util.UUID.randomUUID().toString().take(8) }!!
+        val out = export(t, "export-test-template.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("template length $duration vs ${t.totalMs}", abs(duration - t.totalMs) <= 300)
+    }
 }
