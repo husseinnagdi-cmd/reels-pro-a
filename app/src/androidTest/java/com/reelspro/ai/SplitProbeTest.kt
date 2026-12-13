@@ -33,7 +33,7 @@ import com.google.common.collect.ImmutableList
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.effect.BitmapOverlay
-import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.MatrixTransformation
 import com.reelspro.core.SplitMath
 import com.reelspro.core.Timeline
 import java.io.FileOutputStream
@@ -127,24 +127,22 @@ class SplitProbeTest {
         val text = TextItem(id = "t", text = "XX", startMs = 500, endMs = 1500, x = 0.5f, y = 0.1f, size = 0.08f,
             color = Color.YELLOW, background = Color.YELLOW, bold = true)
         val drawing = Drawing("d", DrawKind.LINE.id, 0.05f, 0.5f, 0.95f, 0.5f, 1500, 2500, color = Color.RED)
-        variant("F1 text") { CompositionBuilder.build(context, base.copy(texts = listOf(text)), 480) }
-        variant("F2 drawing") { CompositionBuilder.build(context, base.copy(drawings = listOf(drawing)), 480) }
-        variant("F3 raw overlay effect") {
-            val bmp = Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.YELLOW) }
+        val bmp = Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.YELLOW) }
+        fun box(ay: Float) = OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(
+            bmp, OverlaySettings.Builder().setBackgroundFrameAnchor(0f, ay).build())))
+        variant("F5 item overlay half") {
             Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 2000, listOf(p))),
-                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
-            )).setVideoCompositorSettings(Settings(w, h, top, bottom))
-                .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bmp))))))
-                .build()
+                EditedMediaItemSequence(item(green, 2000, listOf(p, box(0f)))),
+                EditedMediaItemSequence(item(blue, 2000, listOf(p, box(0f)))),
+            )).setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
         }
-        variant("F4 raw rgb effect") {
+        val shiftUp = MatrixTransformation { _ -> android.graphics.Matrix().apply { postTranslate(0f, 1f - half.toFloat() / h) } }
+        val fit = Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT)
+        variant("F6 full-frame upper with overlay") {
             Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 2000, listOf(p))),
+                EditedMediaItemSequence(item(green, 2000, listOf(p, fit, shiftUp, box(-0.5f)))),
                 EditedMediaItemSequence(item(blue, 2000, listOf(p))),
-            )).setVideoCompositorSettings(Settings(w, h, top, bottom))
-                .setEffects(Effects(emptyList(), listOf(RgbFilter.createInvertedFilter())))
-                .build()
+            )).setVideoCompositorSettings(Settings(w, h, OverlaySettings.Builder().build(), bottom)).build()
         }
         fail("PROBE " + results.joinToString(" ## "))
     }
