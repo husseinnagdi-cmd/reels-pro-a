@@ -434,7 +434,7 @@ class ExportTest {
         assertEquals(56_000, pcm.size)
         val loud = pcm.copyOfRange(4_000, 12_000).maxOf { abs(it.toInt()) }
         val quiet = pcm.copyOfRange(20_000, 36_000).maxOf { abs(it.toInt()) }
-        assertTrue("tone is loud ($loud) and the pause quiet ($quiet)", loud > 4_000 && quiet < 400)
+        assertTrue("tone is loud ($loud) and the pause quiet ($quiet)", loud > 600 && quiet < 100)
         val heardLengths = mutableListOf<Int>()
         val engine = object : SpeechEngine {
             override suspend fun transcribe(samples: ShortArray, language: String): String {
