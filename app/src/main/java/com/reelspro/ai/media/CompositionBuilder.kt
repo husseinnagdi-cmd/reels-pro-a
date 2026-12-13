@@ -19,7 +19,6 @@ import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.SpeedChangeEffect
-import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -151,11 +150,11 @@ object CompositionBuilder {
         private val endUs: Long,
     ) : BitmapOverlay() {
         private var firstFrameUs = C.TIME_UNSET
-        private val visible: OverlaySettings = StaticOverlaySettings.Builder()
+        private val visible: OverlaySettings = OverlaySettings.Builder()
             .setBackgroundFrameAnchor(anchorX, anchorY)
             .setAlphaScale(alpha)
             .build()
-        private val hidden: OverlaySettings = StaticOverlaySettings.Builder()
+        private val hidden: OverlaySettings = OverlaySettings.Builder()
             .setBackgroundFrameAnchor(anchorX, anchorY)
             .setAlphaScale(0f)
             .build()
