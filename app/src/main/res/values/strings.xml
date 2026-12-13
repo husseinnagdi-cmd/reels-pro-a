@@ -157,4 +157,34 @@
     <string name="filter_cinema">Cinema</string>
     <string name="filter_fade">Fade</string>
     <string name="filter_mono">Mono</string>
+    <!-- Phase 2B -->
+    <string name="tool_audio">Audio</string>
+    <string name="clip_rotate">Rotate</string>
+    <string name="clip_photo_length">Photo length (drag the end)</string>
+    <string name="clip_zoom">Zoom: %1$d%%</string>
+    <string name="clip_ken_burns">Slow zoom-in</string>
+    <string name="transition_title">Transition to the next clip</string>
+    <string name="transition_none">None</string>
+    <string name="transition_fade_black">Fade to black</string>
+    <string name="transition_fade_white">Flash to white</string>
+    <string name="transition_zoom">Zoom</string>
+    <string name="transition_length">Length: %1$s s</string>
+    <string name="transition_preview">Play the cut</string>
+    <string name="audio_add_music">Add music</string>
+    <string name="audio_record">Record voice</string>
+    <string name="audio_stop">Stop</string>
+    <string name="audio_recording">Recording… the video plays muted. Tap Stop when you finish.</string>
+    <string name="audio_voice_n">Voice %1$d</string>
+    <string name="audio_music">Music</string>
+    <string name="audio_empty_hint">Add a song from your files, or record your voice over the video from the playhead.</string>
+    <string name="audio_select_hint">Pick a track above to change it.</string>
+    <string name="audio_start_here">Start at playhead</string>
+    <string name="audio_song_from">Start the song from %1$s</string>
+    <string name="audio_loop">Repeat</string>
+    <string name="audio_no_fade">No fade</string>
+    <string name="audio_fade">Fade %1$d s</string>
+    <string name="msg_music_failed">Couldn\'t read that audio file</string>
+    <string name="msg_mic_failed">The microphone isn\'t available right now</string>
+    <string name="msg_mic_denied">Recording needs microphone permission</string>
+    <string name="msg_record_short">The recording was too short</string>
 </resources>

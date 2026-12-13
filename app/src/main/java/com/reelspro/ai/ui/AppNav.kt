@@ -73,7 +73,7 @@ fun AppNav() {
         }
     }
     val newProject: () -> Unit = {
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {

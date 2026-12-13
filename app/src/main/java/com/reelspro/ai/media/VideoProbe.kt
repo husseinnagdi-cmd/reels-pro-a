@@ -32,6 +32,20 @@ object VideoProbe {
         }
     }
 
+    /** Length of an audio (or video) file that has sound, or null. */
+    fun audioDurationMs(context: Context, uri: Uri): Long? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, uri)
+            if (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != "yes") return null
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 }
+        } catch (e: Exception) {
+            null
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
     /** [count] evenly spaced frames, each at most [maxWidth] x [maxHeight]. */
     fun stripFrames(
         context: Context,

@@ -3,6 +3,7 @@ package com.reelspro.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -12,7 +13,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.ai.media.VideoExporter
+import com.reelspro.core.AudioItem
 import com.reelspro.core.Clip
+import com.reelspro.core.Transition
+import com.reelspro.core.TransitionKind
 import com.reelspro.core.ColorAdjust
 import com.reelspro.core.ExportResolution
 import com.reelspro.core.FilterPreset
@@ -30,6 +34,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteOrder
+import kotlin.math.sqrt
 import kotlin.math.abs
 
 /**
@@ -200,6 +206,108 @@ class ExportTest {
         val spread = maxOf(Color.red(p), Color.green(p), Color.blue(p)) - minOf(Color.red(p), Color.green(p), Color.blue(p))
         assertTrue("mono pixel should be grey, spread was $spread", spread <= 30)
         assertTrue("mono pixel should not be black", Color.green(p) > 40)
+    }
+
+    /** Root-mean-square level (0..1) of the decoded sound between two times. */
+    private fun rms(file: File, fromMs: Long, toMs: Long): Double {
+        val ex = MediaExtractor()
+        ex.setDataSource(file.absolutePath)
+        val track = (0 until ex.trackCount).first {
+            ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+        }
+        ex.selectTrack(track)
+        val fmt = ex.getTrackFormat(track)
+        val codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+        codec.configure(fmt, null, null, 0)
+        codec.start()
+        var sum = 0.0
+        var n = 0L
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        val deadline = System.currentTimeMillis() + 30_000
+        while (!outputDone && System.currentTimeMillis() < deadline) {
+            if (!inputDone) {
+                val i = codec.dequeueInputBuffer(10_000)
+                if (i >= 0) {
+                    val buf = codec.getInputBuffer(i)!!
+                    val size = ex.readSampleData(buf, 0)
+                    if (size < 0) {
+                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(i, 0, size, ex.sampleTime, 0)
+                        ex.advance()
+                    }
+                }
+            }
+            val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o >= 0) {
+                val ms = info.presentationTimeUs / 1000
+                if (ms in fromMs until toMs && info.size > 0) {
+                    val b = codec.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
+                    b.position(info.offset)
+                    b.limit(info.offset + info.size)
+                    val sb = b.asShortBuffer()
+                    while (sb.hasRemaining()) {
+                        val v = sb.get() / 32768.0
+                        sum += v * v
+                        n++
+                    }
+                }
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+            }
+        }
+        codec.stop()
+        codec.release()
+        ex.release()
+        val r = sqrt(sum / maxOf(n, 1L))
+        Log.i(TAG, "rms ${fromMs}-${toMs} ms = $r ($n samples)")
+        return r
+    }
+
+    @Test
+    fun photoTransitionRotationAndMusic() {
+        val photo = File(context.filesDir, "test-photo.jpg")
+        val bmp = Bitmap.createBitmap(320, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        FileOutputStream(photo).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        val tone = asset("tone.m4a")
+        val blue = asset("blue.mp4")
+
+        val timeline = Timeline(
+            clips = listOf(
+                Clip(
+                    "p", Uri.fromFile(photo).toString(), Clip.IMAGE_MAX_MS, 320, 480, hasAudio = false,
+                    trimEndMs = 1500, kindId = Clip.KIND_IMAGE, mimeType = "image/jpeg", kenBurns = true,
+                    transitionOut = Transition(TransitionKind.FADE_BLACK.id, 1000),
+                ),
+                Clip("b", Uri.fromFile(blue).toString(), 2000, 360, 640, rotation = 90),
+            ),
+            // Music starts at 1 s and repeats to the end: silence must come before it.
+            audios = listOf(AudioItem(id = "m", uri = Uri.fromFile(tone).toString(), durationMs = 2000, startMs = 1000, loop = true)),
+            aspectId = "9:16",
+            modeId = "crop",
+        )
+        assertEquals(3500L, timeline.totalMs)
+        val out = export(timeline, "export-test-3.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration ms, expected about 3500", abs(duration - 3500) <= 250)
+        assertTrue("output has an audio track", hasAudioTrack(out))
+
+        // Photo, then the fade to black around the cut at 1.5 s, then the (rotated) blue clip.
+        assertColor(Color.RED, pixel(out, 300, 0.5f, 0.5f), "photo at 0.3 s")
+        val nearCut = pixel(out, 1450, 0.5f, 0.5f)
+        assertTrue("fading out at 1.45 s, red was ${Color.red(nearCut)}", Color.red(nearCut) < 90)
+        val afterCut = pixel(out, 1600, 0.5f, 0.5f)
+        assertTrue("fading in at 1.6 s, blue was ${Color.blue(afterCut)}", Color.blue(afterCut) < 130)
+        assertColor(Color.rgb(0, 0, 224), pixel(out, 2800, 0.5f, 0.5f), "blue clip at 2.8 s")
+
+        // Sound: silent photo before the music, music after 1 s.
+        val before = rms(out, 150, 850)
+        val music = rms(out, 1100, 1400)
+        assertTrue("before the music the sound should be near silent, rms $before", before < 0.01)
+        assertTrue("music should be audible from 1 s, rms $music", music > 0.03)
     }
 
     private companion object { const val TAG = "ExportTest" }

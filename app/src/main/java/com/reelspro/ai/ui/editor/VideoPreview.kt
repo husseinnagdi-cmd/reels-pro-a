@@ -23,7 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -36,7 +40,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import com.reelspro.ai.media.OverlayRenderer
 import com.reelspro.ai.ui.theme.RpColors
+import com.reelspro.core.Clip
+import com.reelspro.core.ClipFx
 import com.reelspro.core.ColorMath
+import com.reelspro.core.EffectMath
 import com.reelspro.core.FrameMath
 import com.reelspro.core.LogoItem
 import com.reelspro.core.OverlayMath
@@ -54,6 +61,8 @@ fun VideoPreview(
     player: Player,
     timeline: Timeline,
     source: VideoSize,
+    clip: Clip?,
+    image: ImageBitmap?,
     positionMs: Long,
     selectedTextId: String?,
     showOverlays: Boolean,
@@ -82,26 +91,50 @@ fun VideoPreview(
                     .background(Color.Black)
                     .pointerInput(Unit) { detectTapGestures { onSelectText(null) } }
             ) {
-                AndroidView(
-                    factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
-                    update = { view ->
-                        // Same color matrix as the export, applied by the GPU when the frame is drawn.
-                        view.setLayerPaint(colorMatrix?.let { m -> Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(m)) } })
-                    },
-                    onRelease = { view -> player.clearVideoTextureView(view) },
-                    modifier = Modifier.layout { measurable, _ ->
-                        val placeable = measurable.measure(
-                            Constraints.fixed(
-                                rect.width.roundToInt().coerceAtLeast(1),
-                                rect.height.roundToInt().coerceAtLeast(1),
-                            )
-                        )
+                // Transitions, Ken Burns and zoom: the same numbers the export uses.
+                val fx = if (showOverlays) EffectMath.at(timeline, positionMs) else ClipFx(scale = clip?.zoom ?: 1f)
+                val rotation = clip?.rotation ?: 0
+                val swap = rotation % 180 == 90
+                val viewW = (if (swap) rect.height else rect.width).roundToInt().coerceAtLeast(1)
+                val viewH = (if (swap) rect.width else rect.height).roundToInt().coerceAtLeast(1)
+                val left = (rect.x + rect.width / 2f - viewW / 2f).roundToInt()
+                val top = (rect.y + rect.height / 2f - viewH / 2f).roundToInt()
+                val place = Modifier
+                    .layout { measurable, _ ->
+                        val placeable = measurable.measure(Constraints.fixed(viewW, viewH))
                         layout(frameW.roundToInt(), frameH.roundToInt()) {
                             // Absolute placement (not mirrored in RTL): x is in video pixels.
-                            placeable.place(rect.x.roundToInt(), rect.y.roundToInt())
+                            placeable.place(left, top)
                         }
-                    },
-                )
+                    }
+                    .graphicsLayer { rotationZ = rotation.toFloat() }
+                Box(Modifier.matchParentSize().graphicsLayer { scaleX = fx.scale; scaleY = fx.scale }) {
+                    AndroidView(
+                        factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
+                        update = { view ->
+                            // Same color matrix as the export, applied by the GPU when the frame is drawn.
+                            view.setLayerPaint(colorMatrix?.let { m -> Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(m)) } })
+                        },
+                        onRelease = { view -> player.clearVideoTextureView(view) },
+                        modifier = place,
+                    )
+                    if (clip?.isImage == true && image != null) {
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            colorFilter = colorMatrix?.let { ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(it)) },
+                            modifier = place,
+                        )
+                    }
+                }
+                if (fx.fade > 0f) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background((if (fx.fadeWhite) Color.White else Color.Black).copy(alpha = fx.fade))
+                    )
+                }
                 if (showOverlays) {
                     timeline.logo?.let { LogoLayer(it, frameW, frameH) }
                     timeline.texts.filter { it.isVisibleAt(positionMs) || it.id == selectedTextId }.forEach { item ->

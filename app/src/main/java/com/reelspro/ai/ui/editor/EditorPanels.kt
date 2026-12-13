@@ -29,6 +29,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +67,10 @@ import com.reelspro.ai.ui.common.aspectHint
 import com.reelspro.ai.ui.common.aspectLabel
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.AspectPreset
+import com.reelspro.core.AudioKind
+import com.reelspro.core.Clip
+import com.reelspro.core.Transition
+import com.reelspro.core.TransitionKind
 import com.reelspro.core.ColorAdjust
 import com.reelspro.core.FilterPreset
 import com.reelspro.core.Formatting
@@ -145,9 +154,10 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
             ActionButton(Icons.Filled.Delete, stringResource(R.string.action_delete), enabled = ui.timeline.clips.size > 1, onClick = vm::deleteClip)
             ActionButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.clip_move_earlier), enabled = index > 0) { vm.moveClip(-1) }
             ActionButton(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.clip_move_later), enabled = index < ui.timeline.clips.lastIndex) { vm.moveClip(1) }
+            ActionButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.clip_rotate), onClick = vm::rotateClip)
         }
 
-        Label(stringResource(R.string.tool_trim))
+        Label(stringResource(if (clip.isImage) R.string.clip_photo_length else R.string.tool_trim))
         val strip = ui.filmstrips[clip.uri]
         val loc = ui.timeline.locate(ui.positionMs)
         val playheadSource = ui.scrubSourceMs ?: if (loc?.index == index) loc.sourceMs else -1L
@@ -182,37 +192,164 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
             OutlinedButton(onClick = vm::setTrimEndAtPlayhead) { Text(stringResource(R.string.trim_set_end)) }
         }
 
-        Label(stringResource(R.string.clip_speed, speedLabel(clip.speed)))
-        // Logarithmic scale: the middle is ×1, the ends are ×0.1 and ×10.
-        LtrSlider(
-            value = log10(clip.speed),
-            onChange = { v -> vm.previewSpeed(snapSpeed(10f.pow(v))) },
-            onDone = vm::commitSpeed,
-            range = -1f..1f,
-        )
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0.25f, 0.5f, 1f, 1.5f, 2f, 3f, 5f).forEach { s ->
-                FilterChip(selected = clip.speed == s, onClick = { vm.setSpeed(s) }, label = { Text(speedLabel(s)) })
+        if (!clip.isImage) {
+            Label(stringResource(R.string.clip_speed, speedLabel(clip.speed)))
+            // Logarithmic scale: the middle is ×1, the ends are ×0.1 and ×10.
+            LtrSlider(
+                value = log10(clip.speed),
+                onChange = { v -> vm.previewSpeed(snapSpeed(10f.pow(v))) },
+                onDone = vm::commitSpeed,
+                range = -1f..1f,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0.25f, 0.5f, 1f, 1.5f, 2f, 3f, 5f).forEach { s ->
+                    FilterChip(selected = clip.speed == s, onClick = { vm.setSpeed(s) }, label = { Text(speedLabel(s)) })
+                }
+            }
+
+            Label(stringResource(R.string.clip_volume, (clip.volume * 100).roundToInt()))
+            if (clip.hasAudio) {
+                LtrSlider(
+                    value = clip.volume,
+                    onChange = { vm.previewVolume((it * 20).roundToInt() / 20f) },
+                    onDone = vm::commitVolume,
+                    range = 0f..TimelineOps.MAX_VOLUME,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = clip.volume == 0f, onClick = { vm.previewVolume(0f); vm.commitVolume() }, label = { Text(stringResource(R.string.clip_mute)) })
+                    FilterChip(selected = clip.volume == 1f, onClick = { vm.previewVolume(1f); vm.commitVolume() }, label = { Text("100%") })
+                }
+                if (clip.volume > 1f) Hint(stringResource(R.string.clip_volume_boost_hint))
+            } else {
+                Hint(stringResource(R.string.clip_no_audio))
             }
         }
 
-        Label(stringResource(R.string.clip_volume, (clip.volume * 100).roundToInt()))
-        if (clip.hasAudio) {
-            LtrSlider(
-                value = clip.volume,
-                onChange = { vm.previewVolume((it * 20).roundToInt() / 20f) },
-                onDone = vm::commitVolume,
-                range = 0f..TimelineOps.MAX_VOLUME,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = clip.volume == 0f, onClick = { vm.previewVolume(0f); vm.commitVolume() }, label = { Text(stringResource(R.string.clip_mute)) })
-                FilterChip(selected = clip.volume == 1f, onClick = { vm.previewVolume(1f); vm.commitVolume() }, label = { Text("100%") })
-            }
-            if (clip.volume > 1f) Hint(stringResource(R.string.clip_volume_boost_hint))
-        } else {
-            Hint(stringResource(R.string.clip_no_audio))
-        }
+        Label(stringResource(R.string.clip_zoom, (clip.zoom * 100).roundToInt()))
+        LtrSlider(
+            value = clip.zoom,
+            onChange = { vm.setZoomLive((it * 20).roundToInt() / 20f) },
+            onDone = vm::commitCurrent,
+            range = 1f..Clip.MAX_ZOOM,
+        )
+        FilterChip(
+            selected = clip.kenBurns,
+            onClick = { vm.setKenBurns(!clip.kenBurns) },
+            label = { Text(stringResource(R.string.clip_ken_burns)) },
+        )
+        if (index < ui.timeline.clips.lastIndex) TransitionSection(vm, clip)
         Hint(stringResource(R.string.clip_hint))
+    }
+}
+
+@Composable
+private fun TransitionSection(vm: EditorViewModel, clip: Clip) {
+    val tr = clip.transitionOut
+    Label(stringResource(R.string.transition_title))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            TransitionKind.NONE to R.string.transition_none,
+            TransitionKind.FADE_BLACK to R.string.transition_fade_black,
+            TransitionKind.FADE_WHITE to R.string.transition_fade_white,
+            TransitionKind.ZOOM to R.string.transition_zoom,
+        ).forEach { (kind, label) ->
+            FilterChip(
+                selected = tr.kind == kind,
+                onClick = { vm.setTransition(tr.copy(kindId = kind.id)) },
+                label = { Text(stringResource(label)) },
+            )
+        }
+    }
+    if (tr.kind != TransitionKind.NONE) {
+        var ms by remember(clip.id, tr.durationMs) { mutableStateOf(tr.durationMs.toFloat()) }
+        Label(stringResource(R.string.transition_length, String.format(Locale.US, "%.1f", ms / 1000f)))
+        LtrSlider(
+            value = ms,
+            onChange = { ms = ((it / 100f).roundToInt() * 100f) },
+            onDone = { vm.setTransition(tr.copy(durationMs = ms.toLong())) },
+            range = Transition.MIN_MS.toFloat()..Transition.MAX_MS.toFloat(),
+        )
+        ActionButton(Icons.Filled.PlayArrow, stringResource(R.string.transition_preview), onClick = vm::previewTransition)
+    }
+}
+
+// ---------------- Music and voice-over ----------------
+
+@Composable
+fun AudioPanel(vm: EditorViewModel, ui: EditorUiState, onPickMusic: () -> Unit, onRecord: () -> Unit) {
+    val item = ui.selectedAudio
+    val total = ui.durationMs
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(Icons.Filled.LibraryMusic, stringResource(R.string.audio_add_music), enabled = !ui.recording, onClick = onPickMusic)
+            ActionButton(
+                if (ui.recording) Icons.Filled.Stop else Icons.Filled.Mic,
+                stringResource(if (ui.recording) R.string.audio_stop else R.string.audio_record),
+                onClick = onRecord,
+            )
+        }
+        if (ui.recording) {
+            Text(stringResource(R.string.audio_recording), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+            return@Column
+        }
+        if (ui.timeline.audios.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ui.timeline.audios.forEachIndexed { i, a ->
+                    val label = if (a.kind == AudioKind.VOICE) stringResource(R.string.audio_voice_n, i + 1)
+                    else a.name.ifBlank { stringResource(R.string.audio_music) }
+                    FilterChip(
+                        selected = a.id == ui.selectedAudioId,
+                        onClick = { vm.selectAudio(a.id); vm.seekTo(a.startMs) },
+                        label = { Text(label.take(22), maxLines = 1) },
+                    )
+                }
+            }
+        }
+        if (item == null) {
+            Hint(stringResource(if (ui.timeline.audios.isEmpty()) R.string.audio_empty_hint else R.string.audio_select_hint))
+            return@Column
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                "${Formatting.time(item.startMs)} → ${Formatting.time(item.endMs(total))}",
+                style = MaterialTheme.typography.titleSmall,
+                color = RpColors.Electric,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = vm::setAudioStartAtPlayhead) { Text(stringResource(R.string.audio_start_here)) }
+            ActionButton(Icons.Filled.Delete, stringResource(R.string.action_delete), onClick = vm::deleteAudio)
+        }
+        Label(stringResource(R.string.clip_volume, (item.volume * 100).roundToInt()))
+        LtrSlider(
+            value = item.volume,
+            onChange = { vm.updateAudioLive(item.copy(volume = (it * 20).roundToInt() / 20f)) },
+            onDone = vm::commitCurrent,
+            range = 0f..TimelineOps.MAX_VOLUME,
+        )
+        if (item.kind == AudioKind.MUSIC && item.durationMs > 2000) {
+            Label(stringResource(R.string.audio_song_from, Formatting.time(item.trimStartMs)))
+            LtrSlider(
+                value = item.trimStartMs.toFloat(),
+                onChange = { vm.updateAudioLive(item.copy(trimStartMs = (it / 500f).roundToInt() * 500L)) },
+                onDone = vm::commitCurrent,
+                range = 0f..(item.durationMs - 1000L).toFloat(),
+            )
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = item.loop,
+                onClick = { vm.updateAudio(item.copy(loop = !item.loop)) },
+                label = { Text(stringResource(R.string.audio_loop)) },
+            )
+            listOf(0L, 1000L, 2000L).forEach { f ->
+                FilterChip(
+                    selected = item.fadeMs == f,
+                    onClick = { vm.updateAudio(item.copy(fadeMs = f)) },
+                    label = { Text(if (f == 0L) stringResource(R.string.audio_no_fade) else stringResource(R.string.audio_fade, (f / 1000).toInt())) },
+                )
+            }
+        }
     }
 }
 

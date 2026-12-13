@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,6 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -78,7 +82,7 @@ import com.reelspro.ai.ui.common.shareVideo
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.Formatting
 
-enum class EditorTool { CLIP, TEXT, LOGO, COLOR, CANVAS }
+enum class EditorTool { CLIP, TEXT, AUDIO, LOGO, COLOR, CANVAS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +103,26 @@ fun EditorScreen(projectId: Long, onBack: () -> Unit) {
         if (uri != null) vm.setLogoImage(uri)
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.pause() }
+    // Music comes from any audio file the user picks (Files, Downloads, Drive...).
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.addMusic(uri)
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.startRecording() else vm.showMessage(EditorMessage.MIC_DENIED)
+    }
+    val onRecord: () -> Unit = {
+        when {
+            ui.recording -> vm.stopRecording()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                vm.startRecording()
+            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (ui.recording) vm.stopRecording()
+        vm.pause()
+    }
 
     val messageText = ui.message?.let {
         stringResource(
@@ -108,6 +131,10 @@ fun EditorScreen(projectId: Long, onBack: () -> Unit) {
                 EditorMessage.LAST_CLIP -> R.string.msg_last_clip
                 EditorMessage.IMPORT_FAILED -> R.string.error_import
                 EditorMessage.LOGO_FAILED -> R.string.msg_logo_failed
+                EditorMessage.MUSIC_FAILED -> R.string.msg_music_failed
+                EditorMessage.MIC_FAILED -> R.string.msg_mic_failed
+                EditorMessage.MIC_DENIED -> R.string.msg_mic_denied
+                EditorMessage.RECORD_TOO_SHORT -> R.string.msg_record_short
             }
         )
     }
@@ -188,11 +215,16 @@ fun EditorScreen(projectId: Long, onBack: () -> Unit) {
                     onTool = { tool = it },
                     onAddClip = {
                         vm.pause()
-                        clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     },
                     onPickLogo = {
                         logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
+                    onPickMusic = {
+                        vm.pause()
+                        musicPicker.launch(arrayOf("audio/*"))
+                    },
+                    onRecord = onRecord,
                 )
             }
             if (ui.busy) {
@@ -234,12 +266,17 @@ private fun EditorContent(
     onTool: (EditorTool) -> Unit,
     onAddClip: () -> Unit,
     onPickLogo: () -> Unit,
+    onPickMusic: () -> Unit,
+    onRecord: () -> Unit,
 ) {
+    val previewImage by vm.previewImage.collectAsStateWithLifecycle()
     val preview: @Composable (Modifier) -> Unit = { m ->
         VideoPreview(
             player = vm.player,
             timeline = ui.timeline,
             source = ui.previewSource,
+            clip = ui.previewClip,
+            image = previewImage,
             positionMs = ui.positionMs,
             selectedTextId = ui.selectedTextId,
             showOverlays = ui.scrubSourceMs == null,
@@ -259,10 +296,12 @@ private fun EditorContent(
             isPlaying = ui.isPlaying,
             selectedClip = ui.selectedClip,
             selectedTextId = ui.selectedTextId,
+            selectedAudioId = ui.selectedAudioId,
             filmstrips = ui.filmstrips,
             onSeek = vm::seekTo,
             onSelectClip = { vm.selectClip(it); onTool(EditorTool.CLIP) },
             onSelectText = { vm.selectText(it); onTool(EditorTool.TEXT) },
+            onSelectAudio = { vm.selectAudio(it); onTool(EditorTool.AUDIO) },
             onAddClip = onAddClip,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
@@ -284,7 +323,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord)
                     }
                 }
             }
@@ -301,7 +340,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord)
                     }
                 }
             }
@@ -352,6 +391,8 @@ private fun ToolsPanel(
     tool: EditorTool,
     onTool: (EditorTool) -> Unit,
     onPickLogo: () -> Unit,
+    onPickMusic: () -> Unit,
+    onRecord: () -> Unit,
 ) {
     Row(
         Modifier
@@ -361,6 +402,7 @@ private fun ToolsPanel(
     ) {
         ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP) { onTool(EditorTool.CLIP) }
         ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT) { onTool(EditorTool.TEXT) }
+        ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO) { onTool(EditorTool.AUDIO) }
         ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
         ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR) { onTool(EditorTool.COLOR) }
         ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS) { onTool(EditorTool.CANVAS) }
@@ -368,6 +410,7 @@ private fun ToolsPanel(
     when (tool) {
         EditorTool.CLIP -> ClipPanel(vm, ui)
         EditorTool.TEXT -> TextPanel(vm, ui)
+        EditorTool.AUDIO -> AudioPanel(vm, ui, onPickMusic, onRecord)
         EditorTool.LOGO -> LogoPanel(vm, ui, onPickLogo)
         EditorTool.COLOR -> ColorPanel(vm, ui)
         EditorTool.CANVAS -> CanvasPanel(vm, ui)

@@ -1,6 +1,10 @@
 package com.reelspro.ai.ui.editor
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -16,13 +20,18 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.transformer.EncoderUtil
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.data.ProjectRepository
 import com.reelspro.ai.data.timeline
+import com.reelspro.ai.media.AudioPreview
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.VideoProbe
 import com.reelspro.core.AspectPreset
+import com.reelspro.core.AudioItem
+import com.reelspro.core.AudioKind
+import com.reelspro.core.Transition
 import com.reelspro.core.Clip
 import com.reelspro.core.ColorAdjust
 import com.reelspro.core.EditHistory
@@ -47,6 +56,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,7 +72,7 @@ data class ExportSettings(
 data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
 
 /** Short messages shown at the bottom of the editor. */
-enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED }
+enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT }
 
 data class EditorUiState(
     val loading: Boolean = true,
@@ -71,6 +81,9 @@ data class EditorUiState(
     val timeline: Timeline = Timeline(clips = emptyList()),
     val selectedClip: Int = 0,
     val selectedTextId: String? = null,
+    val selectedAudioId: String? = null,
+    /** Recording a voice-over right now. */
+    val recording: Boolean = false,
     /** Clip under the playhead (its size drives the preview framing). */
     val playingClip: Int = 0,
     val canUndo: Boolean = false,
@@ -90,6 +103,9 @@ data class EditorUiState(
     val durationMs: Long get() = timeline.totalMs
     val selected: Clip? get() = timeline.clips.getOrNull(selectedClip)
     val selectedText: TextItem? get() = timeline.texts.firstOrNull { it.id == selectedTextId }
+    val selectedAudio: AudioItem? get() = timeline.audios.firstOrNull { it.id == selectedAudioId }
+    /** Clip shown in the preview right now. */
+    val previewClip: Clip? get() = timeline.clips.getOrNull(if (scrubSourceMs != null) selectedClip else playingClip)
     val previewSource: VideoSize
         get() = timeline.clips.getOrNull(if (scrubSourceMs != null) selectedClip else playingClip)?.source
             ?: timeline.clips.firstOrNull()?.source ?: VideoSize(9, 16)
@@ -108,6 +124,16 @@ class EditorViewModel(
 
     val player: ExoPlayer = ExoPlayer.Builder(app).build()
     val exporter = VideoExporter(app, viewModelScope)
+    private val audioPreview = AudioPreview(app)
+
+    /** Current photo when the player is on an image clip (ExoPlayer hands images out as bitmaps). */
+    private val _previewImage = MutableStateFlow<ImageBitmap?>(null)
+    val previewImage: StateFlow<ImageBitmap?> = _previewImage.asStateFlow()
+
+    private var recorder: MediaRecorder? = null
+    private var recordFile: File? = null
+    private var recordStartMs = 0L
+    private var recordId = ""
 
     private var ticker: Job? = null
 
@@ -116,6 +142,13 @@ class EditorViewModel(
     private var scrubbing = false
 
     init {
+        player.setImageOutput(object : ImageOutput {
+            override fun onImageAvailable(presentationTimeUs: Long, bitmap: Bitmap) {
+                _previewImage.value = bitmap.asImageBitmap()
+            }
+
+            override fun onDisabled() = Unit
+        })
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _ui.update { it.copy(isPlaying = isPlaying) }
@@ -149,6 +182,11 @@ class EditorViewModel(
         // Re-read each video: it may have been edited or replaced since the project was saved.
         val checked = withContext(Dispatchers.IO) {
             stored.clips.map { c ->
+                if (c.isImage) {
+                    val path = Uri.parse(c.uri).path
+                    if (path == null || !File(path).exists()) return@withContext null
+                    return@map c
+                }
                 val info = VideoProbe.probe(app, Uri.parse(c.uri)) ?: return@withContext null
                 val (s, e) = Trim.clamp(c.trimStartMs, c.trimEndMs.coerceAtMost(info.durationMs), info.durationMs, false)
                 c.copy(
@@ -194,7 +232,14 @@ class EditorViewModel(
 
     private fun playlistOf(t: Timeline) = t.clips.map { Triple(it.uri, it.trimStartMs, it.trimEndMs) }
 
-    private fun mediaItemOf(c: Clip): MediaItem = MediaItem.Builder()
+    private fun mediaItemOf(c: Clip): MediaItem = if (c.isImage) {
+        MediaItem.Builder()
+            .setUri(Uri.parse(c.uri))
+            .setMediaId(c.id)
+            .setMimeType(c.mimeType ?: MimeTypes.IMAGE_JPEG)
+            .setImageDurationMs(c.trimmedMs)
+            .build()
+    } else MediaItem.Builder()
         .setUri(Uri.parse(c.uri))
         .setMediaId(c.id)
         .setClippingConfiguration(
@@ -224,8 +269,8 @@ class EditorViewModel(
     private fun applyClipParams() {
         val t = _ui.value.timeline
         val c = t.clips.getOrNull(player.currentMediaItemIndex) ?: return
-        player.playbackParameters = PlaybackParameters(c.speed)
-        player.volume = c.volume.coerceIn(0f, 1f)
+        player.playbackParameters = PlaybackParameters(if (c.isImage) 1f else c.speed)
+        player.volume = if (recorder != null) 0f else c.volume.coerceIn(0f, 1f)
         _ui.update { it.copy(playingClip = player.currentMediaItemIndex) }
     }
 
@@ -243,6 +288,14 @@ class EditorViewModel(
                             _ui.update { it.copy(positionMs = pos, playingClip = i) }
                         }
                     }
+                    val ui = _ui.value
+                    // Voice-over recording is muted in the preview and stops at the end of the video.
+                    audioPreview.sync(t, ui.positionMs, player.isPlaying && recorder == null)
+                    if (recorder != null && (player.playbackState == Player.STATE_ENDED || ui.positionMs >= t.totalMs - 40)) {
+                        stopRecording()
+                    }
+                } else {
+                    audioPreview.pauseAll()
                 }
                 delay(if (player.isPlaying) 33L else 150L)
             }
@@ -251,6 +304,21 @@ class EditorViewModel(
 
     private fun loadFilmstrip(c: Clip) {
         if (_ui.value.filmstrips.containsKey(c.uri)) return
+        if (c.isImage) {
+            viewModelScope.launch {
+                val frame = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                        BitmapFactory.decodeFile(Uri.parse(c.uri).path, opts)
+                    }.getOrNull()
+                } ?: return@launch
+                val img = frame.asImageBitmap()
+                val count = 12
+                val times = (0 until count).map { i -> ((c.durationMs * (i + 0.5)) / count).toLong() }
+                _ui.update { it.copy(filmstrips = it.filmstrips + (c.uri to Filmstrip(times, List(count) { img }))) }
+            }
+            return
+        }
         viewModelScope.launch {
             val count = 12
             val height = 72
@@ -269,6 +337,10 @@ class EditorViewModel(
     // ---------- playback ----------
 
     fun togglePlay() {
+        if (recorder != null) {
+            stopRecording()
+            return
+        }
         if (player.isPlaying) {
             player.pause()
             return
@@ -303,6 +375,8 @@ class EditorViewModel(
     fun toggleTools() = _ui.update { it.copy(toolsVisible = !it.toolsVisible) }
 
     fun clearMessage() = _ui.update { it.copy(message = null) }
+
+    fun showMessage(message: EditorMessage) = _ui.update { it.copy(message = message) }
 
     // ---------- clips ----------
 
@@ -391,6 +465,11 @@ class EditorViewModel(
     fun updateTrim(startMs: Long, endMs: Long, movedStart: Boolean) {
         val ui = _ui.value
         val c = ui.selected ?: return
+        if (c.isImage) {
+            // A photo looks the same at every moment: only the length changes.
+            _ui.update { it.copy(timeline = TimelineOps.setTrim(ui.timeline, ui.selectedClip, startMs, endMs, movedStart)) }
+            return
+        }
         if (!scrubbing) {
             scrubbing = true
             player.pause()
@@ -433,6 +512,142 @@ class EditorViewModel(
         val t = if (start) TimelineOps.setTrim(ui.timeline, loc.index, loc.sourceMs, c.trimEndMs, true)
         else TimelineOps.setTrim(ui.timeline, loc.index, c.trimStartMs, loc.sourceMs, false)
         commit(t, keepTimeMs = t.startOf(loc.index) + if (start) 0 else t.clips[loc.index].outputMs - 1)
+    }
+
+    // ---------- rotation, zoom, transitions ----------
+
+    fun rotateClip() {
+        val ui = _ui.value
+        commit(TimelineOps.rotateClockwise(ui.timeline, ui.selectedClip))
+    }
+
+    fun setZoomLive(zoom: Float) {
+        val ui = _ui.value
+        _ui.update { it.copy(timeline = TimelineOps.setZoom(ui.timeline, ui.selectedClip, zoom)) }
+    }
+
+    fun setKenBurns(on: Boolean) {
+        val ui = _ui.value
+        commit(TimelineOps.setKenBurns(ui.timeline, ui.selectedClip, on))
+    }
+
+    fun setTransition(transition: Transition) {
+        val ui = _ui.value
+        commit(TimelineOps.setTransition(ui.timeline, ui.selectedClip, transition))
+    }
+
+    /** Plays the cut between the selected clip and the next one, from a little before it. */
+    fun previewTransition() {
+        val ui = _ui.value
+        if (ui.selectedClip >= ui.timeline.clips.lastIndex) return
+        val cut = ui.timeline.startOf(ui.selectedClip + 1)
+        seekTo((cut - 1500L).coerceAtLeast(0L))
+        player.play()
+    }
+
+    // ---------- music and voice-over ----------
+
+    fun selectAudio(id: String?) = _ui.update { it.copy(selectedAudioId = id) }
+
+    fun addMusic(uri: Uri) {
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val item = repository.importMusic(uri, ProjectRepository.newId())
+            _ui.update { it.copy(busy = false) }
+            if (item == null) {
+                _ui.update { it.copy(message = EditorMessage.MUSIC_FAILED) }
+                return@launch
+            }
+            commit(TimelineOps.addAudio(_ui.value.timeline, item))
+            _ui.update { it.copy(selectedAudioId = item.id) }
+        }
+    }
+
+    fun updateAudioLive(item: AudioItem) = _ui.update {
+        it.copy(timeline = it.timeline.copy(audios = it.timeline.audios.map { a -> if (a.id == item.id) item else a }))
+    }
+
+    fun updateAudio(item: AudioItem) = commit(TimelineOps.updateAudio(_ui.value.timeline, item))
+
+    fun setAudioStartAtPlayhead() {
+        val ui = _ui.value
+        val item = ui.selectedAudio ?: return
+        updateAudio(item.copy(startMs = ui.positionMs))
+    }
+
+    fun deleteAudio() {
+        val ui = _ui.value
+        val item = ui.selectedAudio ?: return
+        commit(TimelineOps.deleteAudio(ui.timeline, item.id))
+        _ui.update { it.copy(selectedAudioId = null) }
+    }
+
+    /** Starts recording from the microphone at the playhead while the video plays silently. */
+    fun startRecording() {
+        if (recorder != null) return
+        val ui = _ui.value
+        if (ui.positionMs >= ui.durationMs - 200) seekTo(0L)
+        val id = ProjectRepository.newId()
+        val file = repository.newVoiceFile(id)
+        val rec = try {
+            @Suppress("DEPRECATION")
+            (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(app) else MediaRecorder()).apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44_100)
+                setAudioEncodingBitRate(128_000)
+                setAudioChannels(1)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            file.delete()
+            _ui.update { it.copy(message = EditorMessage.MIC_FAILED) }
+            return
+        }
+        recorder = rec
+        recordFile = file
+        recordId = id
+        recordStartMs = _ui.value.positionMs
+        applyClipParams()
+        player.play()
+        _ui.update { it.copy(recording = true) }
+    }
+
+    fun stopRecording() {
+        val rec = recorder ?: return
+        recorder = null
+        player.pause()
+        applyClipParams()
+        val ok = runCatching { rec.stop() }.isSuccess
+        rec.release()
+        _ui.update { it.copy(recording = false) }
+        val file = recordFile ?: return
+        recordFile = null
+        if (!ok) {
+            file.delete()
+            _ui.update { it.copy(message = EditorMessage.RECORD_TOO_SHORT) }
+            return
+        }
+        viewModelScope.launch {
+            val duration = withContext(Dispatchers.IO) { VideoProbe.audioDurationMs(app, Uri.fromFile(file)) }
+            if (duration == null || duration < 300) {
+                file.delete()
+                _ui.update { it.copy(message = EditorMessage.RECORD_TOO_SHORT) }
+                return@launch
+            }
+            val item = AudioItem(
+                id = recordId,
+                uri = Uri.fromFile(file).toString(),
+                kindId = AudioKind.VOICE.id,
+                durationMs = duration,
+                startMs = recordStartMs,
+            )
+            commit(TimelineOps.addAudio(_ui.value.timeline, item), keepTimeMs = recordStartMs)
+            _ui.update { it.copy(selectedAudioId = item.id) }
+        }
     }
 
     // ---------- texts ----------
@@ -544,6 +759,7 @@ class EditorViewModel(
                 canRedo = history.canRedo,
                 selectedClip = ui.selectedClip.coerceIn(0, (t.clips.size - 1).coerceAtLeast(0)),
                 selectedTextId = ui.selectedTextId?.takeIf { id -> t.texts.any { x -> x.id == id } },
+                selectedAudioId = ui.selectedAudioId?.takeIf { id -> t.audios.any { x -> x.id == id } },
             )
         }
         syncPlayer(t, ui.positionMs.coerceAtMost(t.totalMs))
@@ -599,6 +815,7 @@ class EditorViewModel(
         val state = _ui.value
         if (state.timeline.isEmpty) return
         player.pause()
+        audioPreview.pauseAll()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         exporter.start(
             VideoExporter.Request(
@@ -616,6 +833,9 @@ class EditorViewModel(
     fun closeExportResult() = exporter.reset()
 
     override fun onCleared() {
+        recorder?.let { r -> runCatching { r.stop() }; r.release() }
+        recorder = null
+        audioPreview.release()
         exporter.release()
         ticker?.cancel()
         player.release()

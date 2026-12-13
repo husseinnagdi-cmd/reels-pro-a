@@ -23,8 +23,32 @@ data class Clip(
     val trimEndMs: Long = durationMs,
     val speed: Float = 1f,
     val volume: Float = 1f,
+    /** "video" or "image". An image clip has [durationMs] = [IMAGE_MAX_MS]; its length is the trim. */
+    val kindId: String = KIND_VIDEO,
+    /** MIME type when known (needed for images). */
+    val mimeType: String? = null,
+    /** Clockwise rotation in degrees: 0, 90, 180 or 270. */
+    val rotation: Int = 0,
+    /** Extra zoom toward the center after framing, 1..[MAX_ZOOM]. */
+    val zoom: Float = 1f,
+    /** Slow zoom-in across the whole clip ("Ken Burns"), mostly for photos. */
+    val kenBurns: Boolean = false,
+    /** Transition from this clip into the next one. */
+    val transitionOut: Transition = Transition(),
 ) {
-    val source: VideoSize get() = VideoSize(width, height)
+    val isImage: Boolean get() = kindId == KIND_IMAGE
+
+    /** Frame size after rotation; framing math works on this. */
+    val source: VideoSize get() = if (rotation % 180 == 90) VideoSize(height, width) else VideoSize(width, height)
+
+    companion object {
+        const val KIND_VIDEO = "video"
+        const val KIND_IMAGE = "image"
+        const val IMAGE_MAX_MS = 30_000L
+        const val IMAGE_DEFAULT_MS = 3_000L
+        const val MAX_ZOOM = 3f
+    }
+
     val trimmedMs: Long get() = trimEndMs - trimStartMs
 
     /** Length of this clip in the exported video. */
@@ -87,6 +111,8 @@ data class Timeline(
     val aspectId: String = AspectPreset.PORTRAIT_9_16.id,
     val modeId: String = FrameMode.CROP.id,
     val pan: Float = 0.5f,
+    /** Music and voice-over, mixed over the clips' own sound. */
+    val audios: List<AudioItem> = emptyList(),
 ) {
     val aspect: AspectPreset get() = AspectPreset.fromId(aspectId)
     val mode: FrameMode get() = FrameMode.fromId(modeId)
@@ -211,6 +237,7 @@ object TimelineOps {
 
     fun setSpeed(t: Timeline, index: Int, speed: Float): Timeline {
         val c = t.clips.getOrNull(index) ?: return t
+        if (c.isImage) return t
         return normalize(t.withClip(index, c.copy(speed = speed.coerceIn(MIN_SPEED, MAX_SPEED))))
     }
 
@@ -233,6 +260,40 @@ object TimelineOps {
 
     fun deleteText(t: Timeline, id: String): Timeline = t.copy(texts = t.texts.filterNot { it.id == id })
 
+    fun setRotation(t: Timeline, index: Int, degrees: Int): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        val r = ((degrees % 360) + 360) % 360 / 90 * 90
+        return t.withClip(index, c.copy(rotation = r))
+    }
+
+    fun rotateClockwise(t: Timeline, index: Int): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        return setRotation(t, index, c.rotation + 90)
+    }
+
+    fun setZoom(t: Timeline, index: Int, zoom: Float): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        return t.withClip(index, c.copy(zoom = zoom.coerceIn(1f, Clip.MAX_ZOOM)))
+    }
+
+    fun setKenBurns(t: Timeline, index: Int, on: Boolean): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        return t.withClip(index, c.copy(kenBurns = on))
+    }
+
+    fun setTransition(t: Timeline, index: Int, transition: Transition): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        val d = transition.durationMs.coerceIn(Transition.MIN_MS, Transition.MAX_MS)
+        return t.withClip(index, c.copy(transitionOut = transition.copy(durationMs = d)))
+    }
+
+    fun addAudio(t: Timeline, item: AudioItem): Timeline = normalize(t.copy(audios = t.audios + item))
+
+    fun updateAudio(t: Timeline, item: AudioItem): Timeline =
+        normalize(t.copy(audios = t.audios.map { if (it.id == item.id) item else it }))
+
+    fun deleteAudio(t: Timeline, id: String): Timeline = t.copy(audios = t.audios.filterNot { it.id == id })
+
     /** Keeps texts inside the timeline and fixes their ranges after the length changed. */
     fun normalize(t: Timeline): Timeline {
         val total = t.totalMs
@@ -248,7 +309,17 @@ object TimelineOps {
                 else -> null
             }
         }.map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f)) }
-        return t.copy(texts = texts)
+        val audios = t.audios.map { a ->
+            val (ts, te) = Trim.clamp(a.trimStartMs, a.trimEndMs, a.durationMs, false)
+            a.copy(
+                startMs = a.startMs.coerceIn(0L, max(0L, total - MIN_TEXT_MS)),
+                trimStartMs = ts,
+                trimEndMs = te,
+                volume = a.volume.coerceIn(0f, MAX_VOLUME),
+                fadeMs = a.fadeMs.coerceIn(0L, AudioItem.MAX_FADE_MS),
+            )
+        }
+        return t.copy(texts = texts, audios = audios)
     }
 
     private fun Timeline.withClip(index: Int, clip: Clip): Timeline =

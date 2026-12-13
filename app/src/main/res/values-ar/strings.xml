@@ -156,4 +156,34 @@
     <string name="filter_cinema">سينمائي</string>
     <string name="filter_fade">باهت</string>
     <string name="filter_mono">أبيض وأسود</string>
+    <!-- Phase 2B -->
+    <string name="tool_audio">الصوت</string>
+    <string name="clip_rotate">تدوير</string>
+    <string name="clip_photo_length">مدة الصورة (اسحب النهاية)</string>
+    <string name="clip_zoom">التكبير: %1$d%%</string>
+    <string name="clip_ken_burns">تكبير بطيء</string>
+    <string name="transition_title">الانتقال للمقطع التالي</string>
+    <string name="transition_none">بدون</string>
+    <string name="transition_fade_black">تلاشي للأسود</string>
+    <string name="transition_fade_white">وميض أبيض</string>
+    <string name="transition_zoom">تكبير</string>
+    <string name="transition_length">المدة: %1$s ث</string>
+    <string name="transition_preview">شغّل الانتقال</string>
+    <string name="audio_add_music">إضافة موسيقى</string>
+    <string name="audio_record">تسجيل صوتك</string>
+    <string name="audio_stop">إيقاف</string>
+    <string name="audio_recording">جارٍ التسجيل… الفيديو يعمل بدون صوت. اضغط إيقاف عند الانتهاء.</string>
+    <string name="audio_voice_n">تعليق %1$d</string>
+    <string name="audio_music">موسيقى</string>
+    <string name="audio_empty_hint">أضف أغنية من ملفاتك، أو سجّل صوتك على الفيديو من مكان المؤشر.</string>
+    <string name="audio_select_hint">اختر مسارًا من الأعلى لتعديله.</string>
+    <string name="audio_start_here">ابدأ من المؤشر</string>
+    <string name="audio_song_from">ابدأ الأغنية من %1$s</string>
+    <string name="audio_loop">تكرار</string>
+    <string name="audio_no_fade">بدون تلاشي</string>
+    <string name="audio_fade">تلاشي %1$d ث</string>
+    <string name="msg_music_failed">تعذّرت قراءة الملف الصوتي</string>
+    <string name="msg_mic_failed">الميكروفون غير متاح الآن</string>
+    <string name="msg_mic_denied">التسجيل يحتاج إذن الميكروفون</string>
+    <string name="msg_record_short">التسجيل كان قصيرًا جدًا</string>
 </resources>

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.reelspro.ai.R
 import com.reelspro.ai.ui.theme.RpColors
+import com.reelspro.core.AudioKind
 import com.reelspro.core.Clip
 import com.reelspro.core.Timeline
 import kotlin.math.roundToInt
@@ -60,10 +61,12 @@ fun TimelineStrip(
     isPlaying: Boolean,
     selectedClip: Int,
     selectedTextId: String?,
+    selectedAudioId: String?,
     filmstrips: Map<String, Filmstrip>,
     onSeek: (Long) -> Unit,
     onSelectClip: (Int) -> Unit,
     onSelectText: (String) -> Unit,
+    onSelectAudio: (String) -> Unit,
     onAddClip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -160,13 +163,50 @@ fun TimelineStrip(
                                 }
                             }
                         }
+                        if (timeline.audios.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            // Music and voice-over track.
+                            Box(
+                                Modifier
+                                    .width(trackWidth)
+                                    .height(20.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(RpColors.SurfaceHigh)
+                            ) {
+                                timeline.audios.forEach { a ->
+                                    val x = a.startMs.toFloat() / total * trackPx
+                                    val w = ((a.endMs(total) - a.startMs).toFloat() / total * trackPx).coerceAtLeast(6f)
+                                    val selected = a.id == selectedAudioId
+                                    val base = if (a.kind == AudioKind.VOICE) RpColors.Magenta else RpColors.Electric
+                                    Box(
+                                        Modifier
+                                            .absoluteOffset { IntOffset(x.roundToInt(), 0) }
+                                            .width(with(density) { w.toDp() })
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (selected) base else base.copy(alpha = 0.45f))
+                                            .pointerInput(a.id) { detectTapGestures { onSelectAudio(a.id) } }
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        Text(
+                                            if (a.kind == AudioKind.VOICE) "🎙" else "♪ " + a.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     // Playhead.
                     Box(
                         Modifier
                             .absoluteOffset { IntOffset((playheadPx - with(density) { 1.5.dp.toPx() }).roundToInt(), 0) }
                             .width(3.dp)
-                            .height(86.dp)
+                            .height(if (timeline.audios.isEmpty()) 86.dp else 112.dp)
                             .background(RpColors.Electric)
                     )
                 }
@@ -212,7 +252,7 @@ private fun ClipBlock(clip: Clip, strip: Filmstrip?, selected: Boolean, modifier
                 }
             }
         }
-        if (clip.speed != 1f) {
+        if (clip.speed != 1f && !clip.isImage) {
             Text(
                 "×" + (if (clip.speed >= 1f) "%.1f" else "%.2f").format(java.util.Locale.US, clip.speed),
                 style = MaterialTheme.typography.labelSmall,

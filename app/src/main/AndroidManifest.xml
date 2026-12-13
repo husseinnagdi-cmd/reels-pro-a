@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only for recording a voice-over, asked the first time the user taps Record. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+
     <!-- No storage, camera or network permissions: videos are picked with the system
          photo picker and exports are written to the gallery through MediaStore. -->
 

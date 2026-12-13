@@ -8,6 +8,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.reelspro.ai.R
 import com.reelspro.ai.media.VideoProbe
+import com.reelspro.core.AudioItem
+import com.reelspro.core.AudioKind
 import com.reelspro.core.Clip
 import com.reelspro.core.LogoItem
 import com.reelspro.core.Timeline
@@ -24,6 +26,8 @@ class ProjectRepository(private val context: Context, private val dao: ProjectDa
 
     private val thumbDir: File get() = File(context.filesDir, "thumbs").apply { mkdirs() }
     private val logoDir: File get() = File(context.filesDir, "logos").apply { mkdirs() }
+    private val imageDir: File get() = File(context.filesDir, "images").apply { mkdirs() }
+    private val voiceDir: File get() = File(context.filesDir, "voice").apply { mkdirs() }
 
     fun observeProjects(): Flow<List<ProjectEntity>> = dao.observeAll()
 
@@ -57,16 +61,65 @@ class ProjectRepository(private val context: Context, private val dao: ProjectDa
                 updatedAt = now,
             ).withTimeline(timeline, now)
         )
-        val info = VideoProbe.probe(context, Uri.parse(first.uri))
-        if (info != null) {
-            val cover = VideoProbe.saveCover(context, Uri.parse(first.uri), info, File(thumbDir, "$id.jpg"))
-            if (cover != null) dao.get(id)?.let { dao.update(it.copy(thumbnailPath = cover.absolutePath)) }
+        val coverFile = File(thumbDir, "$id.jpg")
+        val cover = if (first.isImage) {
+            saveImageCover(File(Uri.parse(first.uri).path ?: ""), coverFile)
+        } else {
+            VideoProbe.probe(context, Uri.parse(first.uri))?.let { info ->
+                VideoProbe.saveCover(context, Uri.parse(first.uri), info, coverFile)
+            }
         }
+        if (cover != null) dao.get(id)?.let { dao.update(it.copy(thumbnailPath = cover.absolutePath)) }
         id
     }
 
-    /** Reads a picked video as a clip and keeps access to it after restarts. */
+    private fun saveImageCover(src: File, target: File): File? = runCatching {
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+        val b = android.graphics.BitmapFactory.decodeFile(src.absolutePath, opts) ?: return null
+        target.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        b.recycle()
+        target
+    }.getOrNull()
+
+    private fun isImage(uri: Uri): Boolean =
+        context.contentResolver.getType(uri)?.startsWith("image/") == true
+
+    /**
+     * Copies a picked photo into private storage as a JPEG (upright, at most 2048 px), so it
+     * can't disappear from the project and decodes quickly. 3 seconds long by default.
+     */
+    private fun importImage(uri: Uri): Clip? = try {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            val scale = minOf(1f, 2048f / maxOf(w, h))
+            if (scale < 1f) decoder.setTargetSize((w * scale).toInt().coerceAtLeast(2), (h * scale).toInt().coerceAtLeast(2))
+        }
+        val id = newId()
+        val file = File(imageDir, "img_$id.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        val clip = Clip(
+            id = id,
+            uri = Uri.fromFile(file).toString(),
+            durationMs = Clip.IMAGE_MAX_MS,
+            width = bitmap.width,
+            height = bitmap.height,
+            hasAudio = false,
+            trimEndMs = Clip.IMAGE_DEFAULT_MS,
+            kindId = Clip.KIND_IMAGE,
+            mimeType = "image/jpeg",
+        )
+        bitmap.recycle()
+        clip
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Reads a picked video or photo as a clip and keeps access to it after restarts. */
     suspend fun probeClip(uri: Uri): Clip? = withContext(Dispatchers.IO) {
+        if (isImage(uri)) return@withContext importImage(uri)
         try {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
@@ -82,6 +135,28 @@ class ProjectRepository(private val context: Context, private val dao: ProjectDa
             hasAudio = info.hasAudio,
         )
     }
+
+    /** Reads a picked audio file as background music (looping, with a short fade). */
+    suspend fun importMusic(uri: Uri, id: String): AudioItem? = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+        }
+        val duration = VideoProbe.audioDurationMs(context, uri) ?: return@withContext null
+        AudioItem(
+            id = id,
+            uri = uri.toString(),
+            kindId = AudioKind.MUSIC.id,
+            name = displayName(uri) ?: "",
+            durationMs = duration,
+            volume = 0.6f,
+            loop = true,
+            fadeMs = 1000L,
+        )
+    }
+
+    /** Private file for a new voice-over recording. */
+    fun newVoiceFile(id: String): File = File(voiceDir, "voice_$id.m4a")
 
     suspend fun saveTimeline(id: Long, timeline: Timeline) = withContext(Dispatchers.IO) {
         dao.get(id)?.let { dao.update(it.withTimeline(timeline)) }

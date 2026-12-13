@@ -73,7 +73,7 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         outputFile = file
 
         val composition = try {
-            CompositionBuilder.build(request.timeline, request.resolution.shortSide)
+            CompositionBuilder.build(context, request.timeline, request.resolution.shortSide)
         } catch (e: Exception) {
             _state.value = State.Failed(e.message ?: e.javaClass.simpleName)
             return
