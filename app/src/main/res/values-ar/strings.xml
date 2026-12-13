@@ -417,4 +417,19 @@
     <string name="cut_zoom_in">قرّب</string>
     <string name="cut_zoom_out">بعّد</string>
     <string name="cut_undo_hint">لو قصّيت حاجة غلط، رجّعها بسهم التراجع اللي فوق.</string>
+    <string name="bar_back">رجوع</string>
+    <string name="bar_captions">ترجمة</string>
+    <string name="bar_edit">تعديل</string>
+    <string name="bar_end_here">ينتهي هنا</string>
+    <string name="bar_move_here">انقله هنا</string>
+    <string name="bar_music">موسيقى</string>
+    <string name="bar_silence">إزالة الصمت</string>
+    <string name="bar_start_here">يبدأ هنا</string>
+    <string name="bar_trim_speed">قص وسرعة</string>
+    <string name="bar_voice">تعليق صوتي</string>
+    <string name="lane_add_lower">+ ضيف لقطة الماتش</string>
+    <string name="lane_add_music">+ إضافة موسيقى</string>
+    <string name="lane_add_text">+ إضافة نص</string>
+    <string name="lane_add_voice">+ سجّل صوتك</string>
+    <string name="panel_done">تم</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -104,7 +105,8 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val exportState by vm.exporter.state.collectAsStateWithLifecycle()
     var showExport by rememberSaveable { mutableStateOf(false) }
-    var tool by rememberSaveable { mutableStateOf(EditorTool.CLIP) }
+    var tool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
+    var focus by rememberSaveable { mutableStateOf(Focus.NONE) }
     val context = LocalContext.current
     // Opened from a home-screen tool: go straight to that tool once the project has loaded.
     var startDone by rememberSaveable { mutableStateOf(false) }
@@ -112,10 +114,10 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
         if (!startDone && !ui.loading && !ui.loadFailed) {
             startDone = true
             when (start) {
-                START_SILENCE -> { tool = EditorTool.CLIP; vm.findSilence(allClips = true) }
+                START_SILENCE -> { focus = Focus.CLIP; tool = EditorTool.CLIP; vm.findSilence(allClips = true) }
                 START_MUSIC -> tool = EditorTool.AUDIO
                 START_TEXT -> tool = EditorTool.TEXT
-                START_EFFECTS -> tool = EditorTool.CLIP
+                START_EFFECTS -> { focus = Focus.CLIP; tool = EditorTool.CLIP }
                 START_COLOR -> tool = EditorTool.COLOR
                 START_CAPTIONS -> tool = EditorTool.TEXT
                 START_SPLIT -> { tool = EditorTool.SPLIT; vm.setSplit(true) }
@@ -272,6 +274,12 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     ui = ui,
                     tool = tool,
                     onTool = { tool = it },
+                    focus = focus,
+                    onFocus = { f ->
+                        focus = f
+                        // Picking something else on the timeline closes the open tool, like CapCut.
+                        if (tool != EditorTool.CUT) tool = null
+                    },
                     onAddClip = {
                         vm.pause()
                         clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -343,8 +351,10 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
 private fun EditorContent(
     vm: EditorViewModel,
     ui: EditorUiState,
-    tool: EditorTool,
-    onTool: (EditorTool) -> Unit,
+    tool: EditorTool?,
+    onTool: (EditorTool?) -> Unit,
+    focus: Focus,
+    onFocus: (Focus) -> Unit,
     onAddClip: () -> Unit,
     onPickLogo: () -> Unit,
     onPickMusic: () -> Unit,
@@ -365,7 +375,7 @@ private fun EditorContent(
             showOverlays = ui.scrubSourceMs == null,
             onSelectText = { id ->
                 vm.selectText(id)
-                if (id != null) onTool(EditorTool.TEXT)
+                if (id != null) { onFocus(Focus.TEXT); onTool(EditorTool.TEXT) }
             },
             onMoveText = vm::moveTextLive,
             onMoveTextEnd = vm::commitTextMove,
@@ -377,35 +387,40 @@ private fun EditorContent(
             onDraw = vm::addDrawing,
         )
     }
-    val strip: @Composable () -> Unit = {
-        TimelineStrip(
-            timeline = ui.timeline,
-            positionMs = ui.positionMs,
-            isPlaying = ui.isPlaying,
-            selectedClip = ui.selectedClip,
-            selectedTextId = ui.selectedTextId,
-            selectedAudioId = ui.selectedAudioId,
-            filmstrips = ui.filmstrips,
-            onSeek = vm::seekTo,
-            onSelectClip = { vm.selectClip(it); onTool(EditorTool.CLIP) },
-            onSelectText = { vm.selectText(it); onTool(EditorTool.TEXT) },
-            onSelectAudio = { vm.selectAudio(it); onTool(EditorTool.AUDIO) },
-            onAddClip = onAddClip,
-            marks = timelineMarks(ui),
-            selectedLowerId = ui.selectedLowerId,
-            onSelectLower = { id -> vm.selectLower(id); onTool(EditorTool.SPLIT) },
-            selectedDrawingId = ui.selectedDrawingId,
-            onSelectDrawing = { id -> vm.selectDrawing(id); onTool(EditorTool.SPLIT) },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-    }
     val wave by vm.wave.collectAsStateWithLifecycle()
-    // The razor tool swaps the clip strip for a zoomed sound wave.
+    val review = ui.silenceReview != null
+    val cutting = tool == EditorTool.CUT && !review
+    val panelOpen = tool != null || review
+    // One timeline with a lane for every kind of thing, under a single playhead (like Premiere).
+    // The precise cut swaps it for the zoomed sound wave.
     val timelineArea: @Composable () -> Unit = {
-        if (tool == EditorTool.CUT && ui.silenceReview == null) {
+        if (cutting) {
             CutScrubber(vm, ui, wave, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         } else {
-            strip()
+            TrackTimeline(
+                vm = vm, ui = ui, wave = wave, focus = focus, onFocus = onFocus,
+                onOpen = { onTool(it) }, onAddClip = onAddClip, onPickMusic = onPickMusic,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+    }
+    val toolbar: @Composable () -> Unit = {
+        EditorToolbar(vm, ui, focus, tool, onFocus, onTool, onPickMusic, onCaptions)
+    }
+    val panel: @Composable (Modifier) -> Unit = { m ->
+        Column(m.background(Color(0xFF101116)).testTag("toolPanel")) {
+            PanelHeader(
+                title = stringResource(if (review) R.string.tool_clip else toolTitle(tool ?: EditorTool.CLIP)),
+                onDone = { if (review) vm.closeSilenceReview() else onTool(null) },
+            )
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                ToolsPanel(vm, ui, tool ?: EditorTool.CLIP, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -415,32 +430,49 @@ private fun EditorContent(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     preview(Modifier.weight(1f).fillMaxWidth().padding(8.dp))
                     PlaybackRow(ui, vm::togglePlay)
-                    timelineArea()
-                }
-                if (ui.toolsVisible) {
-                    Column(Modifier.width(380.dp).fillMaxHeight().padding(12.dp)) {
-                        // The tool tabs stay put; only the tool under them scrolls.
-                        ToolTabs(tool, onTool)
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
-                        }
+                    if (ui.toolsVisible) {
+                        timelineArea()
+                        toolbar()
                     }
                 }
+                if (ui.toolsVisible && panelOpen) panel(Modifier.width(380.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 preview(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
                 PlaybackRow(ui, vm::togglePlay)
-                timelineArea()
                 if (ui.toolsVisible) {
-                    Column(Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        ToolTabs(tool, onTool)
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), enabled = true)) {
-                            ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
-                        }
-                    }
+                    // The open tool takes the timeline's place; the cut keeps its own wave above it.
+                    if (cutting || !panelOpen) timelineArea()
+                    if (panelOpen) panel(Modifier.fillMaxWidth().heightIn(max = if (cutting) 230.dp else 290.dp))
+                    toolbar()
                 }
             }
+        }
+    }
+}
+
+private fun toolTitle(tool: EditorTool): Int = when (tool) {
+    EditorTool.CLIP -> R.string.tool_clip
+    EditorTool.CUT -> R.string.tool_cut
+    EditorTool.SPLIT -> R.string.tool_split
+    EditorTool.TEXT -> R.string.tool_text
+    EditorTool.AUDIO -> R.string.tool_audio
+    EditorTool.LOGO -> R.string.tool_logo
+    EditorTool.COLOR -> R.string.tool_color
+    EditorTool.CANVAS -> R.string.tool_canvas
+    EditorTool.ASSIST -> R.string.tool_assist
+}
+
+@Composable
+private fun PanelHeader(title: String, onDone: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = onDone, modifier = Modifier.testTag("panelDone")) {
+            Text(stringResource(R.string.panel_done))
         }
     }
 }
@@ -482,31 +514,11 @@ private fun PlaybackRow(ui: EditorUiState, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ToolTabs(tool: EditorTool, onTool: (EditorTool) -> Unit) {
-    Row(
-        Modifier
-            .horizontalScroll(rememberScrollState())
-            .padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP, Modifier.testTag("toolClip")) { onTool(EditorTool.CLIP) }
-        ToolTab(Icons.Filled.GraphicEq, stringResource(R.string.tool_cut), tool == EditorTool.CUT, Modifier.testTag("toolCut")) { onTool(EditorTool.CUT) }
-        ToolTab(Icons.Filled.ViewAgenda, stringResource(R.string.tool_split), tool == EditorTool.SPLIT, Modifier.testTag("toolSplit")) { onTool(EditorTool.SPLIT) }
-        ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT, Modifier.testTag("toolText")) { onTool(EditorTool.TEXT) }
-        ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO, Modifier.testTag("toolAudio")) { onTool(EditorTool.AUDIO) }
-        ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO, Modifier.testTag("toolLogo")) { onTool(EditorTool.LOGO) }
-        ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR, Modifier.testTag("toolColor")) { onTool(EditorTool.COLOR) }
-        ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS, Modifier.testTag("toolCanvas")) { onTool(EditorTool.CANVAS) }
-        ToolTab(Icons.Filled.Insights, stringResource(R.string.tool_assist), tool == EditorTool.ASSIST, Modifier.testTag("toolAssist")) { onTool(EditorTool.ASSIST) }
-    }
-}
-
-@Composable
 private fun ToolsPanel(
     vm: EditorViewModel,
     ui: EditorUiState,
     tool: EditorTool,
-    onTool: (EditorTool) -> Unit,
+    onTool: (EditorTool?) -> Unit,
     onPickLogo: () -> Unit,
     onPickMusic: () -> Unit,
     onRecord: () -> Unit,

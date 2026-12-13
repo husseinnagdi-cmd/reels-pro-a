@@ -417,4 +417,19 @@
     <string name="cut_zoom_in">Zoom in</string>
     <string name="cut_zoom_out">Zoom out</string>
     <string name="cut_undo_hint">If you cut the wrong part, undo with the back arrow at the top.</string>
+    <string name="bar_back">Back</string>
+    <string name="bar_captions">Captions</string>
+    <string name="bar_edit">Edit</string>
+    <string name="bar_end_here">Ends here</string>
+    <string name="bar_move_here">Move here</string>
+    <string name="bar_music">Music</string>
+    <string name="bar_silence">Remove silence</string>
+    <string name="bar_start_here">Starts here</string>
+    <string name="bar_trim_speed">Trim &amp; speed</string>
+    <string name="bar_voice">Voiceover</string>
+    <string name="lane_add_lower">+ Add match clip</string>
+    <string name="lane_add_music">+ Add music</string>
+    <string name="lane_add_text">+ Add text</string>
+    <string name="lane_add_voice">+ Record your voice</string>
+    <string name="panel_done">Done</string>
 </resources>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,21 +80,50 @@ class EditorUiTest {
         }
     }
 
+    /** Scrolls a node into view when it sits in a scrolling row or column. */
+    private fun scrollTo(tag: String): SemanticsNodeInteraction {
+        val node = rule.onNodeWithTag(tag)
+        try { node.performScrollTo() } catch (_: AssertionError) {}
+        return node
+    }
+
     private fun tap(tag: String) {
         waitTag(tag)
-        rule.onNodeWithTag(tag).performScrollTo().performClick()
+        scrollTo(tag).performClick()
         rule.waitForIdle()
     }
 
+    /** Presses a button by its action, for buttons a message may be covering. */
+    private fun press(tag: String) {
+        waitTag(tag)
+        scrollTo(tag).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+    }
+
+    private fun gone(tag: String, timeoutMs: Long = 5_000) {
+        rule.waitUntil(timeoutMs) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test
-    fun everyToolOpensAndThePreciseCutWorksByTouch() {
+    fun capCutStyleEditorReachesEveryToolAndThePreciseCutWorksByTouch() {
         val id = project()
         rule.setContent { ReelsTheme { EditorScreen(projectId = id, onBack = {}) } }
-        waitTag("toolCut", 30_000)
+        waitTag("trackTimeline", 30_000)
+        waitTag("editorToolbar")
+        waitTag("trackClip1")
+        waitTag("laneText"); waitTag("laneMusic"); waitTag("laneVoice")
         Thread.sleep(1_500)
 
-        // The precise cut, by its tab.
-        tap("toolCut")
+        // Scrub and zoom the track timeline by touch.
+        val tracks = rule.onNodeWithTag("trackTimeline")
+        tracks.performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        tracks.performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
+        rule.waitForIdle()
+        repeat(3) { tracks.performTouchInput { swipeRight() }; rule.waitForIdle() }
+
+        // The precise cut from the bottom toolbar.
+        press("barCut")
         waitTag("cutScrubber", 10_000)
         Thread.sleep(1_000) // the sound wave loads
         val scrubber = rule.onNodeWithTag("cutScrubber")
@@ -101,29 +131,47 @@ class EditorUiTest {
         rule.waitForIdle()
         scrubber.performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
         rule.waitForIdle()
-        scrubber.performTouchInput { swipeRight() }
-        rule.waitForIdle()
-        // Back to the start, then mark 1 s to 2 s and delete it.
         repeat(3) { scrubber.performTouchInput { swipeRight() }; rule.waitForIdle() }
         tap("cutFwdSec")
         tap("cutStartHere")
         tap("cutFrameFwd")
         tap("cutFwdSec")
         tap("cutEndHere")
-        tap("cutDelete")
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("cutDelete").fetchSemanticsNodes().isEmpty() }
+        press("cutDelete")
+        gone("cutDelete")
+        press("panelDone")
+        gone("cutScrubber")
+        waitTag("trackTimeline")
 
-        // Every other tool, then back to the cut through the clip tool's button.
-        for (tool in listOf("toolClip", "toolSplit", "toolText", "toolAudio", "toolLogo", "toolColor", "toolCanvas", "toolAssist")) {
-            tap(tool)
+        // Every tool on the bottom toolbar opens its panel, and Done closes it.
+        for (bar in listOf("barSplitScreen", "barText", "barVoice", "barColor", "barCanvas", "barLogo", "barAssist", "barSilence")) {
+            press(bar)
+            waitTag("toolPanel")
             Thread.sleep(300)
+            press("panelDone")
+            gone("toolPanel")
         }
-        tap("toolClip")
-        // The "deleted" message can sit over the bottom of the panel, so press the button by its action.
-        waitTag("openCut")
-        rule.onNodeWithTag("openCut").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // An empty lane opens its tool.
+        tap("laneText")
+        waitTag("toolPanel")
+        press("panelDone")
+        gone("toolPanel")
+
+        // Tapping a clip on its track swaps the toolbar for the clip's own tools.
+        rule.onNodeWithTag("trackClip0").performClick()
         rule.waitForIdle()
+        waitTag("barClipSplit")
+        press("barClipEdit")
+        waitTag("toolPanel")
+        press("openCut")
         waitTag("cutScrubber", 10_000)
+        press("panelDone")
+        gone("cutScrubber")
+        press("barClipDuplicate")
+        waitTag("trackClip2")
+        press("barClipRotate")
+        press("barBack")
+        waitTag("barEdit")
         rule.waitForIdle()
     }
 }

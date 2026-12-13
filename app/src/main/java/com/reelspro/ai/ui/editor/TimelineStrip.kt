@@ -312,7 +312,7 @@ fun TimelineStrip(
 }
 
 @Composable
-private fun ClipBlock(clip: Clip, strip: Filmstrip?, selected: Boolean, modifier: Modifier) {
+internal fun ClipBlock(clip: Clip, strip: Filmstrip?, selected: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier
