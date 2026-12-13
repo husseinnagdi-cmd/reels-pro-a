@@ -1352,7 +1352,7 @@ class EditorViewModel(
                 resolution = state.exportSettings.resolution,
                 codec = state.exportSettings.codec,
                 bitrateBps = ExportMath.mbpsToBps(state.exportSettings.bitrateMbps),
-                fileName = "ReelsProAI_$stamp.mp4",
+                fileName = "HusseinNagdi_$stamp.mp4",
             )
         )
     }

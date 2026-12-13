@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">REELS PRO AI</string>
+    <string name="app_name">Hussein Nagdi</string>
     <string name="home_tagline">Pro short videos, made on your phone</string>
     <string name="home_new_project">New project</string>
     <string name="home_new_project_desc">Import a video, trim it, set the frame and export</string>
@@ -91,7 +91,7 @@
     <string name="export_keep_open">Keep the app open until the export finishes.</string>
     <string name="export_cancel">Cancel export</string>
     <string name="export_done_title">Saved to your gallery</string>
-    <string name="export_done_body">Movies/ReelsProAI · %1$s</string>
+    <string name="export_done_body">Movies/HusseinNagdi · %1$s</string>
     <string name="export_share">Share</string>
     <string name="export_open">Open</string>
     <string name="export_close">Done</string>
@@ -320,7 +320,7 @@
     <string name="cover_position">Picture position</string>
     <string name="cover_save">Save to gallery</string>
     <string name="cover_saving">Saving…</string>
-    <string name="cover_saved">Saved in Pictures/ReelsProAI</string>
+    <string name="cover_saved">Saved in Pictures/HusseinNagdi</string>
     <string name="cover_save_failed">Couldn\'t save the cover</string>
     <string name="templates_hint">Pick a template, then choose your videos and photos. You can change everything in the editor afterwards.</string>
     <string name="templates_title">Title written on the reel (optional)</string>

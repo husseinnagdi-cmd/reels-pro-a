@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">حسين نجدي</string>
     <string name="home_tagline">صناعة ريلز احترافية من موبايلك</string>
     <string name="home_new_project">مشروع جديد</string>
     <string name="home_new_project_desc">استورد فيديو، قصّه، اختار الأبعاد وصدّره</string>
@@ -90,7 +91,7 @@
     <string name="export_keep_open">اترك التطبيق مفتوحًا حتى ينتهي التصدير.</string>
     <string name="export_cancel">إلغاء التصدير</string>
     <string name="export_done_title">تم الحفظ في المعرض</string>
-    <string name="export_done_body">Movies/ReelsProAI · %1$s</string>
+    <string name="export_done_body">Movies/HusseinNagdi · %1$s</string>
     <string name="export_share">مشاركة</string>
     <string name="export_open">فتح</string>
     <string name="export_close">تم</string>
@@ -319,7 +320,7 @@
     <string name="cover_position">مكان الصورة</string>
     <string name="cover_save">احفظ في المعرض</string>
     <string name="cover_saving">بحفظ…</string>
-    <string name="cover_saved">اتحفظ في Pictures/ReelsProAI</string>
+    <string name="cover_saved">اتحفظ في Pictures/HusseinNagdi</string>
     <string name="cover_save_failed">معرفتش أحفظ الغلاف</string>
     <string name="templates_hint">اختار قالب، وبعدين اختار الفيديوهات والصور. تقدر تغيّر كل حاجة في المحرر بعدها.</string>
     <string name="templates_title">عنوان يتكتب على الريل (اختياري)</string>

@@ -8,9 +8,9 @@ import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
 
-/** Copies an exported file into the phone gallery (Movies/ReelsProAI). No permission needed on Android 10+. */
+/** Copies an exported file into the phone gallery (Movies/HusseinNagdi). No permission needed on Android 10+. */
 object GallerySaver {
-    const val RELATIVE_DIR = "ReelsProAI"
+    const val RELATIVE_DIR = "HusseinNagdi"
 
     fun saveVideo(context: Context, file: File, displayName: String): Uri {
         val resolver = context.contentResolver
@@ -35,7 +35,7 @@ object GallerySaver {
         return uri
     }
 
-    /** Saves a picture into the gallery (Pictures/ReelsProAI) as JPEG. */
+    /** Saves a picture into the gallery (Pictures/HusseinNagdi) as JPEG. */
     fun saveImage(context: Context, bitmap: android.graphics.Bitmap, displayName: String): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {

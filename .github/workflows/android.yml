@@ -75,14 +75,14 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/ReelsProAI-build${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/HusseinNagdi-build${{ github.run_number }}.apk"
 
       - name: Publish APK to Releases
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: REELS PRO AI build ${{ github.run_number }}
+          name: Hussein Nagdi build ${{ github.run_number }}
           prerelease: true
           body: |
             Installable APK built from commit ${{ github.sha }}.
