@@ -37,22 +37,26 @@ class ProjectRepository(private val context: Context, private val dao: ProjectDa
     suspend fun createFromUris(uris: List<Uri>): Long? = withContext(Dispatchers.IO) {
         val clips = uris.mapNotNull { probeClip(it) }
         if (clips.isEmpty()) return@withContext null
-        val first = clips.first()
+        createFromTimeline(Timeline(clips = clips), null)
+    }
+
+    /** Saves [timeline] as a new project named [name] (or after its first video). */
+    suspend fun createFromTimeline(timeline: Timeline, name: String?): Long? = withContext(Dispatchers.IO) {
+        val first = timeline.clips.firstOrNull() ?: return@withContext null
         val now = System.currentTimeMillis()
-        val name = displayName(Uri.parse(first.uri)) ?: context.getString(
+        val projectName = name ?: displayName(Uri.parse(first.uri)) ?: context.getString(
             R.string.default_project_name,
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now)),
         )
-        val timeline = Timeline(clips = clips)
         val id = dao.insert(
             ProjectEntity(
-                name = name,
+                name = projectName,
                 sourceUri = first.uri,
                 durationMs = first.durationMs,
                 sourceWidth = first.width,
                 sourceHeight = first.height,
-                trimStartMs = 0L,
-                trimEndMs = first.durationMs,
+                trimStartMs = first.trimStartMs,
+                trimEndMs = first.trimEndMs,
                 aspect = timeline.aspectId,
                 frameMode = timeline.modeId,
                 pan = timeline.pan,
@@ -72,6 +76,9 @@ class ProjectRepository(private val context: Context, private val dao: ProjectDa
         if (cover != null) dao.get(id)?.let { dao.update(it.copy(thumbnailPath = cover.absolutePath)) }
         id
     }
+
+    /** The video's own file name, for naming projects made from it. */
+    fun nameOf(uri: Uri): String? = displayName(uri)
 
     private fun saveImageCover(src: File, target: File): File? = runCatching {
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }

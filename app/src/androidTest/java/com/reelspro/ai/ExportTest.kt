@@ -14,6 +14,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.AudioLevels
+import com.reelspro.ai.media.HighlightAnalyzer
+import com.reelspro.core.HighlightMath
+import com.reelspro.core.HighlightMode
 import com.reelspro.core.AudioItem
 import com.reelspro.core.MsRange
 import com.reelspro.core.SilenceLevel
@@ -353,6 +356,39 @@ class ExportTest {
         val after = rms(clean, 600, 950)
         assertTrue("cleaned voice should be louder: $before -> $after", after > before * 2)
         assertTrue("the pause stays quiet, rms ${rms(clean, 1400, 2200)}", rms(clean, 1400, 2200) < 0.01)
+    }
+
+    @Test
+    fun highlightsFindTheCheerAndMakeAReel() {
+        // 40 s of quiet pitch noise and a still picture; from 24 s to 27 s a loud cheer and a moving picture.
+        val match = asset("match.mp4")
+        val uri = Uri.fromFile(match)
+        val sig = kotlinx.coroutines.runBlocking { HighlightAnalyzer.analyze(context, uri, 40_000) { } }
+        assertTrue("signals were read", sig != null)
+        for (mode in listOf(HighlightMode.GENERAL, HighlightMode.FOOTBALL)) {
+            val found = HighlightMath.pick(sig!!, mode, 3)
+            Log.i(TAG, "$mode highlights $found")
+            assertTrue("$mode found something", found.isNotEmpty())
+            val best = found.maxBy { it.score }
+            assertTrue("$mode best moment covers the cheer: $best", best.startMs <= 25_000 && best.endMs >= 26_500)
+        }
+        val pieces = HighlightMath.forReel(HighlightMath.pick(sig!!, HighlightMode.GENERAL, 20), 15_000)
+        assertTrue("reel pieces $pieces", pieces.isNotEmpty())
+        val clips = pieces.mapIndexed { i, h ->
+            Clip("h$i", uri.toString(), 40_000, 160, 90, trimStartMs = h.startMs, trimEndMs = h.endMs,
+                transitionOut = if (i == pieces.lastIndex) Transition() else Transition(TransitionKind.FADE_BLACK.id, 400))
+        }
+        val t = Timeline(clips = clips, aspectId = "9:16", modeId = "crop")
+        val out = export(t, "export-test-reel.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("reel is about 15 s: $duration (timeline ${t.totalMs})", abs(duration - t.totalMs) <= 300 && t.totalMs in 12_000..16_000)
+        val cw = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+        val ch = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        val rot = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        val (w, h) = if (rot % 180 == 0) cw to ch else ch to cw
+        assertTrue("portrait $w x $h", h > w)
+        val loud = rms(out, 0, duration)
+        assertTrue("the cheer is in the reel, rms $loud", loud > 0.05)
     }
 
     private companion object { const val TAG = "ExportTest" }

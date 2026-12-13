@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SportsSoccer
+import com.reelspro.ai.ui.MomentsKind
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,12 +87,19 @@ fun HomeScreen(
     projects: List<ProjectEntity>,
     onNewProject: () -> Unit,
     onStartWith: (String) -> Unit,
+    onFindMoments: (String) -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenProjects: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     // Tools that work today: each one picks videos and opens the editor on that tool.
     val tools = listOf(
+        Feature(R.string.feature_auto_reels, Icons.Filled.AutoAwesome, phase = null,
+            onClick = { onFindMoments(MomentsKind.REEL) }, subtitle = stringResource(R.string.feature_auto_reels_desc)),
+        Feature(R.string.feature_highlights, Icons.Filled.ContentCut, phase = null,
+            onClick = { onFindMoments(MomentsKind.MOMENTS) }, subtitle = stringResource(R.string.feature_highlights_desc)),
+        Feature(R.string.feature_football, Icons.Filled.SportsSoccer, phase = null,
+            onClick = { onFindMoments(MomentsKind.FOOTBALL) }, subtitle = stringResource(R.string.feature_football_desc)),
         Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = null,
             onClick = { onStartWith(START_SILENCE) }, subtitle = stringResource(R.string.feature_silence_desc)),
         Feature(R.string.feature_music, Icons.Filled.MusicNote, phase = null,
@@ -106,8 +115,6 @@ fun HomeScreen(
     )
     val upcoming = listOf(
         Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = 3),
-        Feature(R.string.feature_auto_reels, Icons.Filled.AutoAwesome, phase = 5),
-        Feature(R.string.feature_highlights, Icons.Filled.ContentCut, phase = 5),
         Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = 6),
         Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = 6),
     )

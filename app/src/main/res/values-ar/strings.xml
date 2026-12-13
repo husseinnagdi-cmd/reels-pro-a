@@ -210,4 +210,29 @@
     <string name="msg_silence_removed">اتشال %1$s من السكوت</string>
     <string name="msg_no_silence">مفيش سكوت واضح. جرّب مستوى أعلى.</string>
     <string name="msg_no_sound">المقاطع دي مفيهاش صوت.</string>
+
+    <!-- المرحلة 5: أفضل اللقطات والريلز التلقائي -->
+    <string name="feature_auto_reels_desc">اختار فيديو طويل وخد ريل 9:16 من أحلى لقطاته</string>
+    <string name="feature_highlights_desc">شوف أقوى اللحظات وافتح أي واحدة</string>
+    <string name="feature_football">ملخص مباراة</string>
+    <string name="feature_football_desc">الأهداف والفرص من صوت الجمهور والحركة</string>
+    <string name="highlights_video">فيديو</string>
+    <string name="highlights_reel_name">%1$s · ريل %2$d ث</string>
+    <string name="highlights_clip_name">%1$s · لقطة عند %2$s</string>
+    <string name="highlights_listening">بسمع الأجزاء الحماسية…</string>
+    <string name="highlights_watching">بدوّر على الحركة وتغيّر المشاهد…</string>
+    <string name="highlights_private">كل التحليل على موبايلك، ومفيش أي حاجة بتترفع.</string>
+    <string name="highlights_failed">مقدرتش أقرأ الفيديو ده. جرّب فيديو تاني.</string>
+    <string name="highlights_mode">نوع الفيديو إيه؟</string>
+    <string name="highlights_mode_general">عام</string>
+    <string name="highlights_mode_football">كرة قدم</string>
+    <string name="highlights_mode_talk">كلام</string>
+    <string name="highlights_reel_title">ريل تلقائي</string>
+    <string name="highlights_reel_desc">أحلى اللحظات بترتيبها، متوصّلة بتلاشي ناعم، بمقاس 9:16. تقدر تعدّله بعدين.</string>
+    <string name="highlights_seconds">%1$d ث</string>
+    <string name="highlights_make_reel">اعمل ريل %1$d ث</string>
+    <string name="highlights_found">أفضل اللحظات (%1$d)</string>
+    <string name="highlights_none">مفيش لحظة واضحة أقوى من الباقي في الفيديو ده.</string>
+    <string name="highlights_score">القوة %1$d%%</string>
+    <string name="highlights_open">افتح</string>
 </resources>

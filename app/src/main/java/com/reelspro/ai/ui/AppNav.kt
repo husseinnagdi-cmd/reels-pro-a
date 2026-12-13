@@ -35,7 +35,10 @@ import com.reelspro.ai.R
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.ui.editor.EditorScreen
 import com.reelspro.ai.ui.editor.START_SILENCE
+import com.reelspro.ai.ui.highlights.HighlightsScreen
 import com.reelspro.ai.ui.home.HomeScreen
+import com.reelspro.core.HighlightMode
+import android.net.Uri
 import com.reelspro.ai.ui.projects.ProjectsScreen
 import com.reelspro.ai.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -46,6 +49,15 @@ private object Routes {
     const val SETTINGS = "settings"
     const val EDITOR = "editor/{projectId}?start={start}"
     fun editor(id: Long, start: String? = null) = if (start == null) "editor/$id" else "editor/$id?start=$start"
+    const val HIGHLIGHTS = "highlights?uri={uri}&kind={kind}"
+    fun highlights(uri: Uri, kind: String) = "highlights?uri=${Uri.encode(uri.toString())}&kind=$kind"
+}
+
+/** What a "best moments" shortcut on the home screen asks for. */
+object MomentsKind {
+    const val REEL = "reel"
+    const val MOMENTS = "moments"
+    const val FOOTBALL = "football"
 }
 
 @Composable
@@ -79,6 +91,15 @@ fun AppNav() {
         pendingStart = null
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
+    // Best moments: one video, analysed on the phone.
+    var pendingMoments by remember { mutableStateOf(MomentsKind.REEL) }
+    val singleVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) nav.navigate(Routes.highlights(uri, pendingMoments))
+    }
+    val findMoments: (String) -> Unit = { kind ->
+        pendingMoments = kind
+        singleVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+    }
     // Shortcuts: pick videos, make a project, open the editor on one tool.
     val startWith: (String) -> Unit = { start ->
         pendingStart = start
@@ -97,6 +118,7 @@ fun AppNav() {
                     projects = projects,
                     onNewProject = newProject,
                     onStartWith = startWith,
+                    onFindMoments = findMoments,
                     onOpenProject = { nav.navigate(Routes.editor(it)) },
                     onOpenProjects = { nav.navigate(Routes.PROJECTS) },
                     onOpenSettings = { nav.navigate(Routes.SETTINGS) },
@@ -124,6 +146,25 @@ fun AppNav() {
                 val id = entry.arguments?.getLong("projectId") ?: 0L
                 val start = entry.arguments?.getString("start")
                 EditorScreen(projectId = id, start = start, onBack = { nav.popBackStack() })
+            }
+            composable(
+                Routes.HIGHLIGHTS,
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType },
+                    navArgument("kind") { type = NavType.StringType; defaultValue = MomentsKind.REEL },
+                ),
+            ) { entry ->
+                val uri = Uri.parse(entry.arguments?.getString("uri").orEmpty())
+                val kind = entry.arguments?.getString("kind") ?: MomentsKind.REEL
+                HighlightsScreen(
+                    uri = uri,
+                    autoReel = kind != MomentsKind.MOMENTS,
+                    mode = if (kind == MomentsKind.FOOTBALL) HighlightMode.FOOTBALL else HighlightMode.GENERAL,
+                    onOpenProject = { id ->
+                        nav.navigate(Routes.editor(id)) { popUpTo(Routes.HOME) }
+                    },
+                    onBack = { nav.popBackStack() },
+                )
             }
         }
 

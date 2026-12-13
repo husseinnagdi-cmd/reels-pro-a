@@ -211,4 +211,29 @@
     <string name="msg_silence_removed">Removed %1$s of silence</string>
     <string name="msg_no_silence">No clear silence found. Try a higher level.</string>
     <string name="msg_no_sound">These clips have no sound to check.</string>
+
+    <!-- Phase 5: best moments and auto reels -->
+    <string name="feature_auto_reels_desc">Pick a long video, get a 9:16 reel of its best moments</string>
+    <string name="feature_highlights_desc">See the strongest moments and open any one</string>
+    <string name="feature_football">Match highlights</string>
+    <string name="feature_football_desc">Goals and chances, found from crowd noise and action</string>
+    <string name="highlights_video">Video</string>
+    <string name="highlights_reel_name">%1$s · %2$d s reel</string>
+    <string name="highlights_clip_name">%1$s · moment at %2$s</string>
+    <string name="highlights_listening">Listening for the exciting parts…</string>
+    <string name="highlights_watching">Watching for action and scene changes…</string>
+    <string name="highlights_private">Everything happens on your phone. Nothing is uploaded.</string>
+    <string name="highlights_failed">This video couldn\'t be read. Try another one.</string>
+    <string name="highlights_mode">What kind of video is it?</string>
+    <string name="highlights_mode_general">General</string>
+    <string name="highlights_mode_football">Football</string>
+    <string name="highlights_mode_talk">Talking</string>
+    <string name="highlights_reel_title">Automatic reel</string>
+    <string name="highlights_reel_desc">The best moments in their order, joined with soft fades, in 9:16. You can edit it after.</string>
+    <string name="highlights_seconds">%1$d s</string>
+    <string name="highlights_make_reel">Make a %1$d s reel</string>
+    <string name="highlights_found">Best moments (%1$d)</string>
+    <string name="highlights_none">No moment stood out in this video.</string>
+    <string name="highlights_score">Strength %1$d%%</string>
+    <string name="highlights_open">Open</string>
 </resources>
