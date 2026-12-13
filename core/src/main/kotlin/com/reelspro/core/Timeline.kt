@@ -361,6 +361,94 @@ object TimelineOps {
         return SilenceResult(out, removed.sumOf { it.lengthMs }, pieces.size)
     }
 
+    /** Where each of [sourceCuts] (source ms of clip [index]) sits on the timeline. */
+    fun foundCuts(t: Timeline, index: Int, sourceCuts: List<MsRange>): List<FoundCut> {
+        val c = t.clips.getOrNull(index) ?: return emptyList()
+        val clipStart = t.startOf(index)
+        return sourceCuts.mapNotNull { r ->
+            val s = max(r.startMs, c.trimStartMs)
+            val e = min(r.endMs, c.trimEndMs)
+            if (e <= s) null
+            else FoundCut(index, MsRange(s, e), MsRange(clipStart + c.outputOffsetOf(s), clipStart + c.outputOffsetOf(e)))
+        }
+    }
+
+    /**
+     * Takes [cuts] (source ms, by clip index) out of the clips in one step. A clip with nothing
+     * left is removed; a video clip is split around its cuts. Texts inside a removed stretch go,
+     * later texts and audio tracks move earlier with the video. Returns null when nothing would
+     * be cut or nothing would be left.
+     */
+    fun cut(t: Timeline, cuts: Map<Int, List<MsRange>>, newId: () -> String): SilenceResult? {
+        val clips = mutableListOf<Clip>()
+        val removed = mutableListOf<MsRange>()
+        var pieces = 0
+        t.clips.forEachIndexed { i, c ->
+            val cs = cuts[i].orEmpty()
+            val whole = MsRange(c.trimStartMs, c.trimEndMs)
+            val overlaps = SilenceMath.keep(whole, SilenceMath.keep(whole, cs)) // cut parts inside the clip
+            if (overlaps.isEmpty()) {
+                clips += c
+                return@forEachIndexed
+            }
+            val clipStart = t.startOf(i)
+            val keep: List<MsRange>
+            if (c.isImage) {
+                val left = c.trimmedMs - overlaps.sumOf { it.lengthMs }
+                keep = if (left >= MIN_SPLIT_MS) listOf(MsRange(c.trimStartMs, c.trimStartMs + left)) else emptyList()
+                // An image looks the same all along, so its cut is the same length, at the end.
+                val keptOut = if (keep.isEmpty()) 0L else c.copy(trimEndMs = keep[0].endMs).outputMs
+                removed += MsRange(clipStart + keptOut, clipStart + c.outputMs)
+            } else {
+                keep = SilenceMath.keep(whole, cs).filter { it.lengthMs >= MIN_SPLIT_MS }
+                SilenceMath.keep(whole, keep).forEach {
+                    removed += MsRange(clipStart + c.outputOffsetOf(it.startMs), clipStart + c.outputOffsetOf(it.endMs))
+                }
+            }
+            keep.forEachIndexed { k, r ->
+                clips += c.copy(
+                    id = if (k == 0) c.id else newId(),
+                    trimStartMs = r.startMs,
+                    trimEndMs = r.endMs,
+                    transitionOut = if (k == keep.lastIndex) c.transitionOut else Transition(),
+                )
+            }
+            pieces += keep.size
+        }
+        val gone = removed.filter { it.lengthMs > 0 }.sortedBy { it.startMs }
+        if (gone.isEmpty() || clips.isEmpty()) return null
+        val texts = t.texts
+            .filterNot { x -> gone.any { x.startMs >= it.startMs && x.endMs <= it.endMs } }
+            .map { it.copy(startMs = SilenceMath.remap(it.startMs, gone), endMs = SilenceMath.remap(it.endMs, gone)) }
+        val audios = t.audios.map { it.copy(startMs = SilenceMath.remap(it.startMs, gone)) }
+        val out = normalize(t.copy(clips = clips, texts = texts, audios = audios))
+        return SilenceResult(out, gone.sumOf { it.lengthMs }, pieces)
+    }
+
+    /** Deletes timeline time [fromMs]..[toMs], across clips. Null when nothing would be left. */
+    fun deleteRange(t: Timeline, fromMs: Long, toMs: Long, newId: () -> String): SilenceResult? {
+        val a = min(fromMs, toMs).coerceIn(0L, t.totalMs)
+        val b = max(fromMs, toMs).coerceIn(0L, t.totalMs)
+        if (b - a < MIN_SPLIT_MS / 2) return null
+        val cuts = mutableMapOf<Int, List<MsRange>>()
+        var start = 0L
+        t.clips.forEachIndexed { i, c ->
+            val end = start + c.outputMs
+            val s = max(a, start)
+            val e = min(b, end)
+            if (e > s) {
+                var srcS = c.sourceAt(s - start)
+                var srcE = c.sourceAt(e - start)
+                // A sliver shorter than a piece would be left at an edge: take it too.
+                if (srcS - c.trimStartMs < MIN_SPLIT_MS) srcS = c.trimStartMs
+                if (c.trimEndMs - srcE < MIN_SPLIT_MS) srcE = c.trimEndMs
+                cuts[i] = listOf(MsRange(srcS, srcE))
+            }
+            start = end
+        }
+        return cut(t, cuts, newId)
+    }
+
     fun addAudio(t: Timeline, item: AudioItem): Timeline = normalize(t.copy(audios = t.audios + item))
 
     fun updateAudio(t: Timeline, item: AudioItem): Timeline =
@@ -404,3 +492,6 @@ data class SplitResult(val timeline: Timeline, val secondIndex: Int)
 
 /** [removedMs] is how much shorter the video got; the clip became [pieces] clips. */
 data class SilenceResult(val timeline: Timeline, val removedMs: Long, val pieces: Int)
+
+/** A stretch found to cut: in clip [clipIndex]'s source time and on the timeline. */
+data class FoundCut(val clipIndex: Int, val source: MsRange, val timeline: MsRange)

@@ -236,4 +236,37 @@
     <string name="highlights_none">No moment stood out in this video.</string>
     <string name="highlights_score">Strength %1$d%%</string>
     <string name="highlights_open">Open</string>
+
+    <!-- Pro silence removal and deleting any part -->
+    <string name="silence_find">Find pauses and review</string>
+    <string name="silence_quick">Cut all at once</string>
+    <string name="smart_sound_hint2">Review shows every pause on the timeline in red. Keep or restore each one, change the settings and listen before cutting. Undo brings everything back.</string>
+    <string name="review_title">Review pauses</string>
+    <string name="review_summary">%1$d of %2$d pauses will be cut (%3$s s)</string>
+    <string name="review_apply">Cut %1$d pauses</string>
+    <string name="review_preview">Play without them</string>
+    <string name="review_threshold">Quieter than %1$d dB is silence</string>
+    <string name="review_min_silence">Cut pauses longer than %1$s s</string>
+    <string name="review_padding">Keep %1$d ms around words</string>
+    <string name="review_breaths">Also cut breaths and short noises</string>
+    <string name="review_none">No pauses with these settings. Try a higher level or a shorter length.</string>
+    <string name="review_list">Pauses</string>
+    <string name="review_cut_all">Cut all</string>
+    <string name="review_keep_all">Keep all</string>
+    <string name="review_will_cut">Will be cut · %1$s s</string>
+    <string name="review_kept">Kept · %1$s s</string>
+    <string name="review_listen">Listen</string>
+    <string name="review_hint">Tap a pause to keep or restore it. The play button plays from just before it.</string>
+    <string name="range_title">Delete any part</string>
+    <string name="range_from_here">Start here</string>
+    <string name="range_to_here">End here</string>
+    <string name="range_picked">From %1$s to %2$s (%3$s s)</string>
+    <string name="range_delete">Delete this part</string>
+    <string name="range_listen">Play it</string>
+    <string name="range_clear">Clear</string>
+    <string name="range_need_other">Move the playhead to the other end and tap the other button.</string>
+    <string name="range_hint">Move the playhead to where the part starts, tap Start here, then to where it ends and tap End here. It can cross clips.</string>
+    <string name="msg_range_deleted">Deleted %1$s</string>
+    <string name="msg_range_short">The picked part is too short.</string>
+    <string name="msg_range_all">That would delete the whole video.</string>
 </resources>

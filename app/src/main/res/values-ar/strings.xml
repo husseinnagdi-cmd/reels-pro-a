@@ -235,4 +235,37 @@
     <string name="highlights_none">مفيش لحظة واضحة أقوى من الباقي في الفيديو ده.</string>
     <string name="highlights_score">القوة %1$d%%</string>
     <string name="highlights_open">افتح</string>
+
+    <!-- إزالة الصمت الاحترافية وحذف أي جزء -->
+    <string name="silence_find">دوّر على السكتات وراجعها</string>
+    <string name="silence_quick">اقطعهم كلهم مرة واحدة</string>
+    <string name="smart_sound_hint2">المراجعة بتعلّم كل سكتة على الشريط الزمني بالأحمر. تقدر تقطع أو ترجّع كل واحدة، تغيّر الإعدادات، وتسمع قبل القطع. التراجع بيرجّع كل حاجة.</string>
+    <string name="review_title">مراجعة السكتات</string>
+    <string name="review_summary">هيتقطع %1$d من %2$d سكتة (%3$s ث)</string>
+    <string name="review_apply">اقطع %1$d سكتة</string>
+    <string name="review_preview">شغّل من غيرهم</string>
+    <string name="review_threshold">أهدى من %1$d dB يعتبر سكوت</string>
+    <string name="review_min_silence">اقطع السكتات الأطول من %1$s ث</string>
+    <string name="review_padding">سيب %1$d مللي ثانية حوالين الكلام</string>
+    <string name="review_breaths">اقطع الأنفاس والأصوات القصيرة كمان</string>
+    <string name="review_none">مفيش سكتات بالإعدادات دي. جرّب مستوى أعلى أو مدة أقصر.</string>
+    <string name="review_list">السكتات</string>
+    <string name="review_cut_all">اقطع الكل</string>
+    <string name="review_keep_all">سيب الكل</string>
+    <string name="review_will_cut">هتتقطع · %1$s ث</string>
+    <string name="review_kept">متسابة · %1$s ث</string>
+    <string name="review_listen">اسمع</string>
+    <string name="review_hint">اضغط على أي سكتة عشان تقطعها أو ترجّعها. زرار التشغيل بيشغّل من قبلها بشوية.</string>
+    <string name="range_title">احذف أي جزء</string>
+    <string name="range_from_here">البداية من هنا</string>
+    <string name="range_to_here">النهاية هنا</string>
+    <string name="range_picked">من %1$s لـ %2$s (%3$s ث)</string>
+    <string name="range_delete">احذف الجزء ده</string>
+    <string name="range_listen">شغّله</string>
+    <string name="range_clear">امسح التحديد</string>
+    <string name="range_need_other">حرّك المؤشر للطرف التاني واضغط الزرار التاني.</string>
+    <string name="range_hint">حرّك المؤشر لبداية الجزء واضغط «البداية من هنا»، وبعدين لنهايته واضغط «النهاية هنا». ممكن يعدّي على أكتر من مقطع.</string>
+    <string name="msg_range_deleted">اتحذف %1$s</string>
+    <string name="msg_range_short">الجزء المحدد قصير جدًا.</string>
+    <string name="msg_range_all">كده هيتحذف الفيديو كله.</string>
 </resources>

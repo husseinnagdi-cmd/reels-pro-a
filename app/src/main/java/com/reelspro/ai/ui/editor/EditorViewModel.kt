@@ -49,6 +49,8 @@ import com.reelspro.core.LogoItem
 import com.reelspro.core.MsRange
 import com.reelspro.core.SilenceLevel
 import com.reelspro.core.SilenceMath
+import com.reelspro.core.SilenceSettings
+import com.reelspro.core.FoundCut
 import com.reelspro.core.TextItem
 import com.reelspro.core.Timeline
 import com.reelspro.core.TimelineOps
@@ -81,7 +83,18 @@ data class ExportSettings(
 data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
 
 /** Short messages shown at the bottom of the editor. */
-enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND }
+enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND, RANGE_DELETED, RANGE_TOO_SHORT, RANGE_ALL }
+
+/** Pauses found in the sound. [removed] holds the indices of [cuts] that will be taken out. */
+data class SilenceReview(
+    val cuts: List<FoundCut>,
+    val removed: Set<Int>,
+    val allClips: Boolean,
+    /** Play the preview as if the chosen pauses were already gone. */
+    val skipInPreview: Boolean = false,
+) {
+    val removedMs: Long get() = removed.sumOf { cuts.getOrNull(it)?.timeline?.lengthMs ?: 0L }
+}
 
 data class EditorUiState(
     val loading: Boolean = true,
@@ -109,8 +122,14 @@ data class EditorUiState(
     /** Number shown in [message] where it has one (milliseconds removed). */
     val messageArg: Long = 0L,
     val silenceLevel: SilenceLevel = SilenceLevel.MEDIUM,
+    val silenceSettings: SilenceSettings = SilenceSettings(),
     /** Looking for silence right now. */
     val silenceBusy: Boolean = false,
+    /** Pauses found and waiting for the user's review; null when not reviewing. */
+    val silenceReview: SilenceReview? = null,
+    /** Part of the timeline picked to delete: its start and end (either may be unset). */
+    val rangeStartMs: Long? = null,
+    val rangeEndMs: Long? = null,
     val exportSettings: ExportSettings = ExportSettings(),
     val h265Supported: Boolean = false,
 ) {
@@ -314,6 +333,13 @@ class EditorViewModel(
                         if (pos != _ui.value.positionMs || i != _ui.value.playingClip) {
                             _ui.update { it.copy(positionMs = pos, playingClip = i) }
                         }
+                        // Listening to the review: jump over each pause that will be cut.
+                        val review = _ui.value.silenceReview
+                        if (review != null && review.skipInPreview && player.isPlaying) {
+                            review.removed.mapNotNull { review.cuts.getOrNull(it) }
+                                .firstOrNull { pos >= it.timeline.startMs && pos < it.timeline.endMs - 30 }
+                                ?.let { seekTo(it.timeline.endMs) }
+                        }
                     }
                     val ui = _ui.value
                     // Voice-over recording is muted in the preview and stops at the end of the video.
@@ -381,6 +407,8 @@ class EditorViewModel(
 
     fun pause() = player.pause()
 
+    fun play() = player.play()
+
     fun seekTo(timeMs: Long) {
         val t = _ui.value.timeline
         val target = timeMs.coerceIn(0L, t.totalMs)
@@ -433,46 +461,171 @@ class EditorViewModel(
         applyClipParams()
     }
 
-    fun setSilenceLevel(level: SilenceLevel) = _ui.update { it.copy(silenceLevel = level) }
+    fun setSilenceLevel(level: SilenceLevel) {
+        _ui.update { it.copy(silenceLevel = level, silenceSettings = it.silenceSettings.copy(thresholdDb = level.thresholdDb)) }
+        redetect()
+    }
+
+    /** Changes the detection settings; an open review is found again at once. */
+    fun setSilenceSettings(settings: SilenceSettings) {
+        _ui.update { it.copy(silenceSettings = settings.clamped()) }
+        redetect()
+    }
+
+    /** Sound levels per clip (by uri and trim), so changing a setting doesn't decode again. */
+    private val levelCache = HashMap<String, FloatArray>()
+
+    private fun cacheKey(c: Clip) = "${c.uri}|${c.trimStartMs}|${c.trimEndMs}"
+
+    private suspend fun levelsOf(c: Clip): FloatArray? {
+        levelCache[cacheKey(c)]?.let { return it }
+        val levels = withContext(Dispatchers.Default) {
+            AudioLevels.read(app, Uri.parse(c.uri), c.trimStartMs, c.trimEndMs, SilenceMath.WINDOW_MS)
+        } ?: return null
+        levelCache[cacheKey(c)] = levels
+        return levels
+    }
 
     /**
-     * Finds silence by decoding each clip's sound on the phone, then cuts it out (one undo step).
-     * [allClips] false works on the selected clip only.
+     * Finds pauses by decoding each clip's sound on the phone and shows them for review:
+     * nothing is cut until [applySilenceReview]. [allClips] false looks at the selected clip only.
      */
+    fun findSilence(allClips: Boolean) {
+        val start = _ui.value
+        if (start.silenceBusy || start.timeline.clips.isEmpty()) return
+        player.pause()
+        _ui.update { it.copy(silenceBusy = true) }
+        viewModelScope.launch {
+            val review = detect(start.timeline, allClips, if (allClips) null else start.selectedClip)
+            when {
+                review == null -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SOUND) }
+                review.cuts.isEmpty() -> _ui.update { it.copy(silenceBusy = false, silenceReview = review, message = EditorMessage.NO_SILENCE) }
+                else -> _ui.update { it.copy(silenceBusy = false, silenceReview = review) }
+            }
+        }
+    }
+
+    /** All pauses in the chosen clips with the current settings; null when none has sound. */
+    private suspend fun detect(t: Timeline, allClips: Boolean, only: Int?): SilenceReview? {
+        val settings = _ui.value.silenceSettings
+        val cuts = mutableListOf<FoundCut>()
+        var withSound = 0
+        for (i in t.clips.indices) {
+            if (only != null && i != only) continue
+            val c = t.clips[i]
+            if (c.isImage || !c.hasAudio) continue
+            val levels = levelsOf(c) ?: continue
+            withSound++
+            val silences = SilenceMath.silences(levels, SilenceMath.WINDOW_MS, settings)
+                .map { MsRange(it.startMs + c.trimStartMs, it.endMs + c.trimStartMs) }
+            cuts += TimelineOps.foundCuts(t, i, silences)
+        }
+        if (withSound == 0) return null
+        return SilenceReview(cuts, cuts.indices.toSet(), allClips)
+    }
+
+    private fun redetect() {
+        val review = _ui.value.silenceReview ?: return
+        val t = _ui.value.timeline
+        viewModelScope.launch {
+            val fresh = detect(t, review.allClips, if (review.allClips) null else _ui.value.selectedClip) ?: return@launch
+            _ui.update { it.copy(silenceReview = fresh.copy(skipInPreview = review.skipInPreview)) }
+        }
+    }
+
+    /** Keeps or restores one found pause. */
+    fun toggleSilenceCut(index: Int) = _ui.update { ui ->
+        val r = ui.silenceReview ?: return@update ui
+        ui.copy(silenceReview = r.copy(removed = if (index in r.removed) r.removed - index else r.removed + index))
+    }
+
+    fun setAllSilenceCuts(remove: Boolean) = _ui.update { ui ->
+        val r = ui.silenceReview ?: return@update ui
+        ui.copy(silenceReview = r.copy(removed = if (remove) r.cuts.indices.toSet() else emptySet()))
+    }
+
+    /** Plays from a little before a pause, to hear it. */
+    fun listenToSilenceCut(index: Int) {
+        val cut = _ui.value.silenceReview?.cuts?.getOrNull(index) ?: return
+        _ui.update { ui -> ui.copy(silenceReview = ui.silenceReview?.copy(skipInPreview = false)) }
+        seekTo((cut.timeline.startMs - 1500).coerceAtLeast(0L))
+        player.play()
+    }
+
+    /** Plays the whole video jumping over the pauses that will be cut. */
+    fun previewWithoutSilence() {
+        _ui.update { ui -> ui.copy(silenceReview = ui.silenceReview?.copy(skipInPreview = true)) }
+        seekTo(0L)
+        player.play()
+    }
+
+    fun closeSilenceReview() {
+        _ui.update { it.copy(silenceReview = null) }
+    }
+
+    /** Cuts the chosen pauses out in one step (one undo). */
+    fun applySilenceReview() {
+        val ui = _ui.value
+        val r = ui.silenceReview ?: return
+        player.pause()
+        val chosen = r.removed.mapNotNull { r.cuts.getOrNull(it) }.groupBy({ it.clipIndex }, { it.source })
+        val result = TimelineOps.cut(ui.timeline, chosen, ProjectRepository::newId)
+        if (result == null) {
+            _ui.update { it.copy(silenceReview = null, message = EditorMessage.NO_SILENCE) }
+            return
+        }
+        commit(result.timeline, keepTimeMs = 0L, select = 0)
+        _ui.update { it.copy(silenceReview = null, message = EditorMessage.SILENCE_REMOVED, messageArg = result.removedMs) }
+    }
+
+    /** Quick path: find and cut with the current settings, no review. */
     fun removeSilence(allClips: Boolean) {
         val start = _ui.value
         if (start.silenceBusy || start.timeline.clips.isEmpty()) return
         player.pause()
         _ui.update { it.copy(silenceBusy = true) }
         viewModelScope.launch {
-            var t = start.timeline
-            val level = start.silenceLevel
-            val indices = if (allClips) t.clips.indices.toList() else listOf(start.selectedClip)
-            var removed = 0L
-            var withSound = 0
-            // From the last clip back, so earlier indices stay valid while clips are split.
-            for (i in indices.reversed()) {
-                val c = t.clips.getOrNull(i) ?: continue
-                if (c.isImage || !c.hasAudio) continue
-                val levels = withContext(Dispatchers.Default) {
-                    AudioLevels.read(app, Uri.parse(c.uri), c.trimStartMs, c.trimEndMs, SilenceMath.WINDOW_MS)
-                } ?: continue
-                withSound++
-                val silences = SilenceMath.silences(levels, SilenceMath.WINDOW_MS, level)
-                    .map { MsRange(it.startMs + c.trimStartMs, it.endMs + c.trimStartMs) }
-                val r = TimelineOps.removeSilence(t, i, silences, ProjectRepository::newId) ?: continue
-                t = r.timeline
-                removed += r.removedMs
+            val review = detect(start.timeline, allClips, if (allClips) null else start.selectedClip)
+            val result = review?.let { r ->
+                TimelineOps.cut(start.timeline, r.cuts.groupBy({ it.clipIndex }, { it.source }), ProjectRepository::newId)
             }
             when {
-                removed > 0 -> {
-                    commit(t, keepTimeMs = 0L, select = if (allClips) 0 else start.selectedClip)
-                    _ui.update { it.copy(silenceBusy = false, message = EditorMessage.SILENCE_REMOVED, messageArg = removed) }
+                result != null -> {
+                    commit(result.timeline, keepTimeMs = 0L, select = if (allClips) 0 else start.selectedClip)
+                    _ui.update { it.copy(silenceBusy = false, message = EditorMessage.SILENCE_REMOVED, messageArg = result.removedMs) }
                 }
-                withSound == 0 -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SOUND) }
+                review == null -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SOUND) }
                 else -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SILENCE) }
             }
         }
+    }
+
+    // ---------- delete any part ----------
+
+    fun markRangeStart() = _ui.update { it.copy(rangeStartMs = it.positionMs) }
+
+    fun markRangeEnd() = _ui.update { it.copy(rangeEndMs = it.positionMs) }
+
+    fun clearRange() = _ui.update { it.copy(rangeStartMs = null, rangeEndMs = null) }
+
+    /** Deletes the marked part of the timeline, across clips (one undo). */
+    fun deleteRange() {
+        val ui = _ui.value
+        val a = ui.rangeStartMs ?: return
+        val b = ui.rangeEndMs ?: return
+        if (kotlin.math.abs(b - a) < TimelineOps.MIN_SPLIT_MS / 2) {
+            _ui.update { it.copy(message = EditorMessage.RANGE_TOO_SHORT) }
+            return
+        }
+        val r = TimelineOps.deleteRange(ui.timeline, a, b, ProjectRepository::newId)
+        if (r == null) {
+            _ui.update { it.copy(message = EditorMessage.RANGE_ALL) }
+            return
+        }
+        player.pause()
+        val at = minOf(a, b).coerceAtMost(r.timeline.totalMs)
+        commit(r.timeline, keepTimeMs = at, select = r.timeline.locate(at)?.index ?: 0)
+        _ui.update { it.copy(rangeStartMs = null, rangeEndMs = null, message = EditorMessage.RANGE_DELETED, messageArg = r.removedMs) }
     }
 
     fun splitAtPlayhead() {
@@ -828,6 +981,7 @@ class EditorViewModel(
     }
 
     private fun restored(t: Timeline) {
+        _ui.update { it.copy(silenceReview = null, rangeStartMs = null, rangeEndMs = null) }
         val ui = _ui.value
         _ui.update {
             it.copy(

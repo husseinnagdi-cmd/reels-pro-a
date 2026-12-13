@@ -30,6 +30,38 @@ enum class SilenceLevel(val id: String, val thresholdDb: Float) {
 }
 
 /**
+ * Fine control over what counts as silence. [thresholdDb]: quieter than this is silence.
+ * [minSilenceMs]: shorter pauses stay. [paddingMs]: quiet kept next to speech.
+ * [minSoundMs]: sounds shorter than this between pauses (breaths, clicks, taps) are cut too.
+ */
+data class SilenceSettings(
+    val thresholdDb: Float = SilenceLevel.MEDIUM.thresholdDb,
+    val minSilenceMs: Long = SilenceMath.MIN_SILENCE_MS,
+    val paddingMs: Long = SilenceMath.KEEP_MS,
+    val minSoundMs: Long = SilenceMath.MIN_SOUND_MS,
+) {
+    fun clamped() = SilenceSettings(
+        thresholdDb.coerceIn(MIN_DB, MAX_DB),
+        minSilenceMs.coerceIn(MIN_SILENCE_RANGE.first, MIN_SILENCE_RANGE.last),
+        paddingMs.coerceIn(PADDING_RANGE.first, PADDING_RANGE.last),
+        minSoundMs.coerceIn(MIN_SOUND_RANGE.first, MIN_SOUND_RANGE.last),
+    )
+
+    companion object {
+        const val MIN_DB = -60f
+        const val MAX_DB = -20f
+        val MIN_SILENCE_RANGE = 200L..3000L
+        val PADDING_RANGE = 0L..500L
+        val MIN_SOUND_RANGE = 40L..600L
+
+        /** Breaths and short noises: sounds up to this long between pauses are cut. */
+        const val BREATHS_MS = 350L
+
+        fun of(level: SilenceLevel) = SilenceSettings(thresholdDb = level.thresholdDb)
+    }
+}
+
+/**
  * Finding silence in a clip's sound. [levels] are root-mean-square levels (0..1) of
  * consecutive windows of [windowMs] each, counted from the start of the analysed range.
  */
@@ -48,24 +80,28 @@ object SilenceMath {
     fun db(level: Float): Float = if (level <= 1e-6f) -120f else 20f * log10(level)
 
     /** Silent ranges, in ms from the start of [levels], that can be cut out. */
-    fun silences(levels: FloatArray, windowMs: Int, level: SilenceLevel): List<MsRange> {
+    fun silences(levels: FloatArray, windowMs: Int, level: SilenceLevel): List<MsRange> =
+        silences(levels, windowMs, SilenceSettings.of(level))
+
+    /** Silent ranges with [settings], in ms from the start of [levels]. */
+    fun silences(levels: FloatArray, windowMs: Int, settings: SilenceSettings): List<MsRange> {
         if (levels.isEmpty()) return emptyList()
+        val st = settings.clamped()
         val total = levels.size.toLong() * windowMs
-        val quiet = BooleanArray(levels.size) { db(levels[it]) < level.thresholdDb }
-        // Short bursts of sound inside silence (clicks) count as silence.
-        val minSoundWindows = (MIN_SOUND_MS / windowMs).toInt()
+        val quiet = BooleanArray(levels.size) { db(levels[it]) < st.thresholdDb }
+        // Short bursts of sound inside silence (clicks, breaths) count as silence.
+        val minSoundWindows = (st.minSoundMs / windowMs).toInt()
         var i = 0
         while (i < quiet.size) {
             if (quiet[i]) { i++; continue }
             var j = i
             while (j < quiet.size && !quiet[j]) j++
-            val quietBefore = i == 0 || quiet[i - 1]
-            val quietAfter = j == quiet.size || quiet[j]
-            if (j - i < minSoundWindows && quietBefore && quietAfter && i > 0 && j < quiet.size) {
+            if (j - i < minSoundWindows && i > 0 && j < quiet.size) {
                 for (k in i until j) quiet[k] = true
             }
             i = j
         }
+        val pad = st.paddingMs
         val out = mutableListOf<MsRange>()
         i = 0
         while (i < quiet.size) {
@@ -74,16 +110,19 @@ object SilenceMath {
             while (j < quiet.size && quiet[j]) j++
             val runStart = i.toLong() * windowMs
             val runEnd = j.toLong() * windowMs
-            if (runEnd - runStart >= MIN_SILENCE_MS) {
+            if (runEnd - runStart >= st.minSilenceMs) {
                 // Keep a little quiet around speech, but not at the very start or end of the clip.
-                val s = if (runStart == 0L) 0L else runStart + KEEP_MS
-                val e = if (runEnd >= total) total else runEnd - KEEP_MS
-                if (e - s >= MIN_SILENCE_MS - 2 * KEEP_MS) out += MsRange(s, e)
+                val s = if (runStart == 0L) 0L else runStart + pad
+                val e = if (runEnd >= total) total else runEnd - pad
+                if (e - s >= max(MIN_CUT_MS, st.minSilenceMs - 2 * pad)) out += MsRange(s, e)
             }
             i = j
         }
         return out
     }
+
+    /** Cuts shorter than this are not worth making. */
+    const val MIN_CUT_MS = 100L
 
     /** Parts of [whole] left after taking out [cuts] (sorted, possibly overlapping). */
     fun keep(whole: MsRange, cuts: List<MsRange>): List<MsRange> {

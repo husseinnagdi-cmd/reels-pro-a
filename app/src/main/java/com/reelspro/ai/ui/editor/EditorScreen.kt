@@ -106,7 +106,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
         if (!startDone && !ui.loading && !ui.loadFailed) {
             startDone = true
             when (start) {
-                START_SILENCE -> { tool = EditorTool.CLIP; vm.removeSilence(allClips = true) }
+                START_SILENCE -> { tool = EditorTool.CLIP; vm.findSilence(allClips = true) }
                 START_MUSIC -> tool = EditorTool.AUDIO
                 START_TEXT -> tool = EditorTool.TEXT
                 START_EFFECTS -> tool = EditorTool.CLIP
@@ -148,6 +148,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
     val messageText = ui.message?.let {
         when (it) {
             EditorMessage.SILENCE_REMOVED -> stringResource(R.string.msg_silence_removed, Formatting.time(ui.messageArg))
+            EditorMessage.RANGE_DELETED -> stringResource(R.string.msg_range_deleted, Formatting.time(ui.messageArg))
             else -> stringResource(
                 when (it) {
                     EditorMessage.SPLIT_TOO_CLOSE -> R.string.msg_split_too_close
@@ -160,7 +161,9 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     EditorMessage.RECORD_TOO_SHORT -> R.string.msg_record_short
                     EditorMessage.NO_SILENCE -> R.string.msg_no_silence
                     EditorMessage.NO_SOUND -> R.string.msg_no_sound
-                    EditorMessage.SILENCE_REMOVED -> R.string.msg_no_silence // handled above
+                    EditorMessage.RANGE_TOO_SHORT -> R.string.msg_range_short
+                    EditorMessage.RANGE_ALL -> R.string.msg_range_all
+                    EditorMessage.SILENCE_REMOVED, EditorMessage.RANGE_DELETED -> R.string.msg_no_silence // handled above
                 }
             )
         }
@@ -335,6 +338,7 @@ private fun EditorContent(
             onSelectText = { vm.selectText(it); onTool(EditorTool.TEXT) },
             onSelectAudio = { vm.selectAudio(it); onTool(EditorTool.AUDIO) },
             onAddClip = onAddClip,
+            marks = timelineMarks(ui),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
@@ -438,6 +442,10 @@ private fun ToolsPanel(
         ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
         ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR) { onTool(EditorTool.COLOR) }
         ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS) { onTool(EditorTool.CANVAS) }
+    }
+    if (ui.silenceReview != null) {
+        SilenceReviewPanel(vm, ui)
+        return
     }
     when (tool) {
         EditorTool.CLIP -> ClipPanel(vm, ui)

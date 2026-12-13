@@ -69,6 +69,7 @@ fun TimelineStrip(
     onSelectAudio: (String) -> Unit,
     onAddClip: () -> Unit,
     modifier: Modifier = Modifier,
+    marks: List<TimelineMark> = emptyList(),
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -127,6 +128,23 @@ fun TimelineStrip(
                                         },
                                 )
                                 startMs += clip.outputMs
+                            }
+                            // Pauses under review and the part picked for deleting (taps pass through).
+                            marks.forEach { m ->
+                                val x = m.startMs.toFloat() / total * trackPx
+                                val w = ((m.endMs - m.startMs).toFloat() / total * trackPx).coerceAtLeast(3f)
+                                val color = when (m.kind) {
+                                    MarkKind.CUT -> Color(0xCCFF3D71)
+                                    MarkKind.RESTORED -> Color(0x5590A4AE)
+                                    MarkKind.SELECTION -> Color(0x8000E5FF)
+                                }
+                                Box(
+                                    Modifier
+                                        .absoluteOffset { IntOffset(x.roundToInt(), 0) }
+                                        .width(with(density) { w.toDp() })
+                                        .fillMaxHeight()
+                                        .background(color)
+                                )
                             }
                         }
                         Spacer(Modifier.height(6.dp))

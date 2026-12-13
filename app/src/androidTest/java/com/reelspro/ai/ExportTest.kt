@@ -391,5 +391,35 @@ class ExportTest {
         assertTrue("the cheer is in the reel, rms $loud", loud > 0.05)
     }
 
+    @Test
+    fun reviewedSilenceAndDeletedPartExport() {
+        // gap.mp4: tone 0-1 s, silence 1-2.5 s, tone 2.5-3.5 s. green.mp4 follows it.
+        val gap = asset("gap.mp4")
+        val green = asset("green.mp4")
+        val a = Clip("a", Uri.fromFile(gap).toString(), 3500, 320, 240)
+        val greenMs = meta(green, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        val b = Clip("b", Uri.fromFile(green).toString(), greenMs, 320, 240)
+        val t = Timeline(clips = listOf(a, b), aspectId = "16:9", modeId = "fit")
+        val levels = kotlinx.coroutines.runBlocking {
+            AudioLevels.read(context, Uri.fromFile(gap), 0, 3500, SilenceMath.WINDOW_MS)
+        }!!
+        // Longer padding than usual: 300 ms kept on each side of the pause.
+        val settings = com.reelspro.core.SilenceSettings(paddingMs = 300)
+        val found = TimelineOps.foundCuts(t, 0, SilenceMath.silences(levels, SilenceMath.WINDOW_MS, settings))
+        assertEquals(1, found.size)
+        assertTrue("about 0.9 s found: ${found[0]}", abs(found[0].timeline.lengthMs - 900) <= 120)
+        val cut = TimelineOps.cut(t, found.groupBy({ it.clipIndex }, { it.source }), { "x1" })!!
+        // Then delete a part that crosses from the first clip into the second.
+        val from = cut.timeline.startOf(1) - 500
+        val del = TimelineOps.deleteRange(cut.timeline, from, from + 1000, { "x2" })!!
+        val expected = del.timeline.totalMs
+        assertTrue("total ${t.totalMs} -> $expected", abs(t.totalMs - found[0].timeline.lengthMs - 1000 - expected) <= 60)
+        val out = export(del.timeline, "export-test-range.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration ms, expected about $expected", abs(duration - expected) <= 200)
+        // Green video right after the deleted part.
+        assertColor(Color.rgb(0, 192, 0), pixel(out, from + 300, 0.5f, 0.5f), "after the deleted part")
+    }
+
     private companion object { const val TAG = "ExportTest" }
 }
