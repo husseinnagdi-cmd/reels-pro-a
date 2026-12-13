@@ -186,4 +186,28 @@
     <string name="msg_mic_failed">الميكروفون غير متاح الآن</string>
     <string name="msg_mic_denied">التسجيل يحتاج إذن الميكروفون</string>
     <string name="msg_record_short">التسجيل كان قصيرًا جدًا</string>
+    <!-- Phase 3A: smart sound and home shortcuts -->
+    <string name="home_upcoming">قريبًا</string>
+    <string name="feature_silence_desc">اختار فيديو ويتشال منه السكوت</string>
+    <string name="feature_music">موسيقى وتعليق صوتي</string>
+    <string name="feature_music_desc">ضيف أغنية أو سجّل صوتك</string>
+    <string name="feature_text">نصوص على الفيديو</string>
+    <string name="feature_text_desc">عناوين وكلام تكتبه بنفسك</string>
+    <string name="feature_effects">انتقالات وحركة</string>
+    <string name="feature_effects_desc">سرعة وتكبير وتدوير وانتقالات</string>
+    <string name="feature_filters">فلاتر وألوان</string>
+    <string name="feature_filters_desc">فلاتر جاهزة وضبط الألوان</string>
+    <string name="smart_sound_title">الصوت الذكي</string>
+    <string name="silence_level">إيه اللي يتحسب سكوت</string>
+    <string name="silence_low">السكوت التام بس</string>
+    <string name="silence_medium">عادي</string>
+    <string name="silence_high">والأصوات الواطية كمان</string>
+    <string name="silence_remove_clip">إزالة الصمت</string>
+    <string name="silence_remove_all">من كل المقاطع</string>
+    <string name="silence_working">بدوّر على أماكن السكوت…</string>
+    <string name="enhance_voice">تنقية الصوت</string>
+    <string name="smart_sound_hint">أي سكوت أطول من نص ثانية بيتشال، مع ترك مسافة صغيرة حوالين الكلام. تنقية الصوت بتشيل الطنين وتقلل الدوشة وتظبط مستوى الصوت. زر التراجع بيرجّع كل حاجة.</string>
+    <string name="msg_silence_removed">اتشال %1$s من السكوت</string>
+    <string name="msg_no_silence">مفيش سكوت واضح. جرّب مستوى أعلى.</string>
+    <string name="msg_no_sound">المقاطع دي مفيهاش صوت.</string>
 </resources>

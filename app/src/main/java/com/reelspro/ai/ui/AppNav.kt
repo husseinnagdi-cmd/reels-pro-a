@@ -34,6 +34,7 @@ import androidx.navigation.navArgument
 import com.reelspro.ai.R
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.ui.editor.EditorScreen
+import com.reelspro.ai.ui.editor.START_SILENCE
 import com.reelspro.ai.ui.home.HomeScreen
 import com.reelspro.ai.ui.projects.ProjectsScreen
 import com.reelspro.ai.ui.settings.SettingsScreen
@@ -43,8 +44,8 @@ private object Routes {
     const val HOME = "home"
     const val PROJECTS = "projects"
     const val SETTINGS = "settings"
-    const val EDITOR = "editor/{projectId}"
-    fun editor(id: Long) = "editor/$id"
+    const val EDITOR = "editor/{projectId}?start={start}"
+    fun editor(id: Long, start: String? = null) = if (start == null) "editor/$id" else "editor/$id?start=$start"
 }
 
 @Composable
@@ -55,6 +56,8 @@ fun AppNav() {
     val repository = app.repository
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf(false) }
+    // Tool to open once the picked videos become a project (from a home-screen shortcut).
+    var pendingStart by remember { mutableStateOf<String?>(null) }
     val projectsFlow = remember { repository.observeProjects() }
     val projects by projectsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val importError = stringResource(R.string.error_import)
@@ -67,13 +70,24 @@ fun AppNav() {
             scope.launch {
                 val id = repository.createFromUris(uris)
                 importing = false
-                if (id != null) nav.navigate(Routes.editor(id))
+                if (id != null) nav.navigate(Routes.editor(id, pendingStart))
                 else Toast.makeText(context, importError, Toast.LENGTH_LONG).show()
             }
         }
     }
     val newProject: () -> Unit = {
+        pendingStart = null
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    // Shortcuts: pick videos, make a project, open the editor on one tool.
+    val startWith: (String) -> Unit = { start ->
+        pendingStart = start
+        picker.launch(
+            PickVisualMediaRequest(
+                if (start == START_SILENCE) ActivityResultContracts.PickVisualMedia.VideoOnly
+                else ActivityResultContracts.PickVisualMedia.ImageAndVideo
+            )
+        )
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -82,6 +96,7 @@ fun AppNav() {
                 HomeScreen(
                     projects = projects,
                     onNewProject = newProject,
+                    onStartWith = startWith,
                     onOpenProject = { nav.navigate(Routes.editor(it)) },
                     onOpenProjects = { nav.navigate(Routes.PROJECTS) },
                     onOpenSettings = { nav.navigate(Routes.SETTINGS) },
@@ -101,10 +116,14 @@ fun AppNav() {
             }
             composable(
                 Routes.EDITOR,
-                arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+                arguments = listOf(
+                    navArgument("projectId") { type = NavType.LongType },
+                    navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
             ) { entry ->
                 val id = entry.arguments?.getLong("projectId") ?: 0L
-                EditorScreen(projectId = id, onBack = { nav.popBackStack() })
+                val start = entry.arguments?.getString("start")
+                EditorScreen(projectId = id, start = start, onBack = { nav.popBackStack() })
             }
         }
 

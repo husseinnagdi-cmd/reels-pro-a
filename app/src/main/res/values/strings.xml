@@ -187,4 +187,28 @@
     <string name="msg_mic_failed">The microphone isn\'t available right now</string>
     <string name="msg_mic_denied">Recording needs microphone permission</string>
     <string name="msg_record_short">The recording was too short</string>
+    <!-- Phase 3A: smart sound and home shortcuts -->
+    <string name="home_upcoming">Coming soon</string>
+    <string name="feature_silence_desc">Pick a video, pauses are cut out</string>
+    <string name="feature_music">Music &amp; voice-over</string>
+    <string name="feature_music_desc">Add a song or record your voice</string>
+    <string name="feature_text">Text on video</string>
+    <string name="feature_text_desc">Titles and captions you type</string>
+    <string name="feature_effects">Transitions &amp; motion</string>
+    <string name="feature_effects_desc">Speed, zoom, rotate, transitions</string>
+    <string name="feature_filters">Filters &amp; color</string>
+    <string name="feature_filters_desc">Ready-made looks and color tuning</string>
+    <string name="smart_sound_title">Smart sound</string>
+    <string name="silence_level">How much counts as silence</string>
+    <string name="silence_low">Only total silence</string>
+    <string name="silence_medium">Normal</string>
+    <string name="silence_high">Also quiet sounds</string>
+    <string name="silence_remove_clip">Remove silence</string>
+    <string name="silence_remove_all">From all clips</string>
+    <string name="silence_working">Listening for silence…</string>
+    <string name="enhance_voice">Clean up voice</string>
+    <string name="smart_sound_hint">Pauses over half a second are cut, with a little room kept around words. Clean up voice removes hum, lowers background noise and evens out the level. Undo brings everything back.</string>
+    <string name="msg_silence_removed">Removed %1$s of silence</string>
+    <string name="msg_no_silence">No clear silence found. Try a higher level.</string>
+    <string name="msg_no_sound">These clips have no sound to check.</string>
 </resources>

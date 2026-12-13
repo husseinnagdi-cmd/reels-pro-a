@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaRecorder
 import android.net.Uri
+import android.content.Context
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.ImageBitmap
@@ -19,13 +20,18 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.transformer.EncoderUtil
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.data.ProjectRepository
 import com.reelspro.ai.data.timeline
+import com.reelspro.ai.media.AudioLevels
 import com.reelspro.ai.media.AudioPreview
+import com.reelspro.ai.media.VoiceProcessor
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.VideoProbe
 import com.reelspro.core.AspectPreset
@@ -40,6 +46,9 @@ import com.reelspro.core.ExportResolution
 import com.reelspro.core.FrameMode
 import com.reelspro.core.LogoCorner
 import com.reelspro.core.LogoItem
+import com.reelspro.core.MsRange
+import com.reelspro.core.SilenceLevel
+import com.reelspro.core.SilenceMath
 import com.reelspro.core.TextItem
 import com.reelspro.core.Timeline
 import com.reelspro.core.TimelineOps
@@ -72,7 +81,7 @@ data class ExportSettings(
 data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
 
 /** Short messages shown at the bottom of the editor. */
-enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT }
+enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND }
 
 data class EditorUiState(
     val loading: Boolean = true,
@@ -97,6 +106,11 @@ data class EditorUiState(
     val busy: Boolean = false,
     val filmstrips: Map<String, Filmstrip> = emptyMap(),
     val message: EditorMessage? = null,
+    /** Number shown in [message] where it has one (milliseconds removed). */
+    val messageArg: Long = 0L,
+    val silenceLevel: SilenceLevel = SilenceLevel.MEDIUM,
+    /** Looking for silence right now. */
+    val silenceBusy: Boolean = false,
     val exportSettings: ExportSettings = ExportSettings(),
     val h265Supported: Boolean = false,
 ) {
@@ -122,7 +136,19 @@ class EditorViewModel(
     private val _ui = MutableStateFlow(EditorUiState())
     val ui: StateFlow<EditorUiState> = _ui.asStateFlow()
 
-    val player: ExoPlayer = ExoPlayer.Builder(app).build()
+    /** Voice clean-up in the preview; switched on and off for the clip being played. */
+    private val previewVoice = VoiceProcessor(enabled = false)
+    val player: ExoPlayer = ExoPlayer.Builder(app, object : DefaultRenderersFactory(app) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+        ): AudioSink = DefaultAudioSink.Builder(context)
+            .setAudioProcessors(arrayOf(previewVoice))
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .build()
+    }).build()
     val exporter = VideoExporter(app, viewModelScope)
     private val audioPreview = AudioPreview(app)
 
@@ -271,6 +297,7 @@ class EditorViewModel(
         val c = t.clips.getOrNull(player.currentMediaItemIndex) ?: return
         player.playbackParameters = PlaybackParameters(if (c.isImage) 1f else c.speed)
         player.volume = if (recorder != null) 0f else c.volume.coerceIn(0f, 1f)
+        previewVoice.enabled = c.enhanceVoice && !c.isImage
         _ui.update { it.copy(playingClip = player.currentMediaItemIndex) }
     }
 
@@ -395,6 +422,56 @@ class EditorViewModel(
             commit(t, keepTimeMs = t.startOf(at), select = at)
             _ui.update { it.copy(busy = false, message = if (clips.size < uris.size) EditorMessage.IMPORT_FAILED else null) }
             clips.forEach { loadFilmstrip(it) }
+        }
+    }
+
+    // ---------- smart sound ----------
+
+    fun setEnhanceVoice(on: Boolean) {
+        val ui = _ui.value
+        commit(TimelineOps.setEnhanceVoice(ui.timeline, ui.selectedClip, on))
+        applyClipParams()
+    }
+
+    fun setSilenceLevel(level: SilenceLevel) = _ui.update { it.copy(silenceLevel = level) }
+
+    /**
+     * Finds silence by decoding each clip's sound on the phone, then cuts it out (one undo step).
+     * [allClips] false works on the selected clip only.
+     */
+    fun removeSilence(allClips: Boolean) {
+        val start = _ui.value
+        if (start.silenceBusy || start.timeline.clips.isEmpty()) return
+        player.pause()
+        _ui.update { it.copy(silenceBusy = true) }
+        viewModelScope.launch {
+            var t = start.timeline
+            val level = start.silenceLevel
+            val indices = if (allClips) t.clips.indices.toList() else listOf(start.selectedClip)
+            var removed = 0L
+            var withSound = 0
+            // From the last clip back, so earlier indices stay valid while clips are split.
+            for (i in indices.reversed()) {
+                val c = t.clips.getOrNull(i) ?: continue
+                if (c.isImage || !c.hasAudio) continue
+                val levels = withContext(Dispatchers.Default) {
+                    AudioLevels.read(app, Uri.parse(c.uri), c.trimStartMs, c.trimEndMs, SilenceMath.WINDOW_MS)
+                } ?: continue
+                withSound++
+                val silences = SilenceMath.silences(levels, SilenceMath.WINDOW_MS, level)
+                    .map { MsRange(it.startMs + c.trimStartMs, it.endMs + c.trimStartMs) }
+                val r = TimelineOps.removeSilence(t, i, silences, ProjectRepository::newId) ?: continue
+                t = r.timeline
+                removed += r.removedMs
+            }
+            when {
+                removed > 0 -> {
+                    commit(t, keepTimeMs = 0L, select = if (allClips) 0 else start.selectedClip)
+                    _ui.update { it.copy(silenceBusy = false, message = EditorMessage.SILENCE_REMOVED, messageArg = removed) }
+                }
+                withSound == 0 -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SOUND) }
+                else -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SILENCE) }
+            }
         }
     }
 

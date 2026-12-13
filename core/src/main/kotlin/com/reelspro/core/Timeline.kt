@@ -35,6 +35,8 @@ data class Clip(
     val kenBurns: Boolean = false,
     /** Transition from this clip into the next one. */
     val transitionOut: Transition = Transition(),
+    /** Voice clean-up on this clip's sound (see [VoiceEnhancer]). */
+    val enhanceVoice: Boolean = false,
 ) {
     val isImage: Boolean get() = kindId == KIND_IMAGE
 
@@ -287,6 +289,50 @@ object TimelineOps {
         return t.withClip(index, c.copy(transitionOut = transition.copy(durationMs = d)))
     }
 
+    fun setEnhanceVoice(t: Timeline, index: Int, on: Boolean): Timeline {
+        val c = t.clips.getOrNull(index) ?: return t
+        if (c.isImage) return t
+        return t.withClip(index, c.copy(enhanceVoice = on))
+    }
+
+    /**
+     * Cuts [silences] (source ms of clip [index]) out of that clip, splitting it into the parts
+     * that have sound. Texts and audio tracks after a cut move earlier with the video.
+     * Returns null when nothing is cut or when nothing would be left.
+     */
+    fun removeSilence(t: Timeline, index: Int, silences: List<MsRange>, newId: () -> String): SilenceResult? {
+        val c = t.clips.getOrNull(index) ?: return null
+        if (c.isImage) return null
+        val keep = SilenceMath.keep(MsRange(c.trimStartMs, c.trimEndMs), silences)
+            .filter { it.lengthMs >= MIN_SPLIT_MS }
+        if (keep.isEmpty()) return null
+        val keptMs = keep.sumOf { it.lengthMs }
+        if (keptMs >= c.trimmedMs) return null
+        val pieces = keep.mapIndexed { i, r ->
+            c.copy(
+                id = if (i == 0) c.id else newId(),
+                trimStartMs = r.startMs,
+                trimEndMs = r.endMs,
+                transitionOut = if (i == keep.lastIndex) c.transitionOut else Transition(),
+            )
+        }
+        // Removed stretches in timeline (output) time, for moving texts and audio.
+        val clipStart = t.startOf(index)
+        val removed = SilenceMath.keep(MsRange(c.trimStartMs, c.trimEndMs), keep)
+            .map { MsRange(clipStart + c.outputOffsetOf(it.startMs), clipStart + c.outputOffsetOf(it.endMs)) }
+            .filter { it.lengthMs > 0 }
+        val texts = t.texts.map {
+            it.copy(startMs = SilenceMath.remap(it.startMs, removed), endMs = SilenceMath.remap(it.endMs, removed))
+        }
+        val audios = t.audios.map { it.copy(startMs = SilenceMath.remap(it.startMs, removed)) }
+        val clips = t.clips.toMutableList().apply {
+            removeAt(index)
+            addAll(index, pieces)
+        }
+        val out = normalize(t.copy(clips = clips, texts = texts, audios = audios))
+        return SilenceResult(out, removed.sumOf { it.lengthMs }, pieces.size)
+    }
+
     fun addAudio(t: Timeline, item: AudioItem): Timeline = normalize(t.copy(audios = t.audios + item))
 
     fun updateAudio(t: Timeline, item: AudioItem): Timeline =
@@ -327,3 +373,6 @@ object TimelineOps {
 }
 
 data class SplitResult(val timeline: Timeline, val secondIndex: Int)
+
+/** [removedMs] is how much shorter the video got; the clip became [pieces] clips. */
+data class SilenceResult(val timeline: Timeline, val removedMs: Long, val pieces: Int)

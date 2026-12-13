@@ -84,15 +84,36 @@ import com.reelspro.core.Formatting
 
 enum class EditorTool { CLIP, TEXT, AUDIO, LOGO, COLOR, CANVAS }
 
+/** Home-screen shortcuts that open the editor on one tool. */
+const val START_SILENCE = "silence"
+const val START_MUSIC = "music"
+const val START_TEXT = "text"
+const val START_EFFECTS = "effects"
+const val START_COLOR = "color"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(projectId: Long, onBack: () -> Unit) {
+fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
     val vm: EditorViewModel = viewModel(key = "editor-$projectId", factory = EditorViewModel.factory(projectId))
     val ui by vm.ui.collectAsStateWithLifecycle()
     val exportState by vm.exporter.state.collectAsStateWithLifecycle()
     var showExport by rememberSaveable { mutableStateOf(false) }
     var tool by rememberSaveable { mutableStateOf(EditorTool.CLIP) }
     val context = LocalContext.current
+    // Opened from a home-screen tool: go straight to that tool once the project has loaded.
+    var startDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ui.loading, ui.loadFailed) {
+        if (!startDone && !ui.loading && !ui.loadFailed) {
+            startDone = true
+            when (start) {
+                START_SILENCE -> { tool = EditorTool.CLIP; vm.removeSilence(allClips = true) }
+                START_MUSIC -> tool = EditorTool.AUDIO
+                START_TEXT -> tool = EditorTool.TEXT
+                START_EFFECTS -> tool = EditorTool.CLIP
+                START_COLOR -> tool = EditorTool.COLOR
+            }
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     // System photo picker: no storage permission, only the chosen files are shared with the app.
@@ -125,18 +146,24 @@ fun EditorScreen(projectId: Long, onBack: () -> Unit) {
     }
 
     val messageText = ui.message?.let {
-        stringResource(
-            when (it) {
-                EditorMessage.SPLIT_TOO_CLOSE -> R.string.msg_split_too_close
-                EditorMessage.LAST_CLIP -> R.string.msg_last_clip
-                EditorMessage.IMPORT_FAILED -> R.string.error_import
-                EditorMessage.LOGO_FAILED -> R.string.msg_logo_failed
-                EditorMessage.MUSIC_FAILED -> R.string.msg_music_failed
-                EditorMessage.MIC_FAILED -> R.string.msg_mic_failed
-                EditorMessage.MIC_DENIED -> R.string.msg_mic_denied
-                EditorMessage.RECORD_TOO_SHORT -> R.string.msg_record_short
-            }
-        )
+        when (it) {
+            EditorMessage.SILENCE_REMOVED -> stringResource(R.string.msg_silence_removed, Formatting.time(ui.messageArg))
+            else -> stringResource(
+                when (it) {
+                    EditorMessage.SPLIT_TOO_CLOSE -> R.string.msg_split_too_close
+                    EditorMessage.LAST_CLIP -> R.string.msg_last_clip
+                    EditorMessage.IMPORT_FAILED -> R.string.error_import
+                    EditorMessage.LOGO_FAILED -> R.string.msg_logo_failed
+                    EditorMessage.MUSIC_FAILED -> R.string.msg_music_failed
+                    EditorMessage.MIC_FAILED -> R.string.msg_mic_failed
+                    EditorMessage.MIC_DENIED -> R.string.msg_mic_denied
+                    EditorMessage.RECORD_TOO_SHORT -> R.string.msg_record_short
+                    EditorMessage.NO_SILENCE -> R.string.msg_no_silence
+                    EditorMessage.NO_SOUND -> R.string.msg_no_sound
+                    EditorMessage.SILENCE_REMOVED -> R.string.msg_no_silence // handled above
+                }
+            )
+        }
     }
     LaunchedEffect(messageText) {
         if (messageText != null) {
@@ -227,14 +254,19 @@ fun EditorScreen(projectId: Long, onBack: () -> Unit) {
                     onRecord = onRecord,
                 )
             }
-            if (ui.busy) {
+            if (ui.busy || ui.silenceBusy) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.6f))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                     contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator()
+                        if (ui.silenceBusy) Text(stringResource(R.string.silence_working))
+                    }
+                }
             }
         }
     }

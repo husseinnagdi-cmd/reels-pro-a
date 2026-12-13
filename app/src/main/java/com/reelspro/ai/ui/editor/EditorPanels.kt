@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.reelspro.core.SilenceLevel
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -156,6 +158,7 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
             ActionButton(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.clip_move_later), enabled = index < ui.timeline.clips.lastIndex) { vm.moveClip(1) }
             ActionButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.clip_rotate), onClick = vm::rotateClip)
         }
+        if (!clip.isImage && clip.hasAudio) SmartSoundSection(vm, ui, clip)
 
         Label(stringResource(if (clip.isImage) R.string.clip_photo_length else R.string.tool_trim))
         val strip = ui.filmstrips[clip.uri]
@@ -239,6 +242,52 @@ fun ClipPanel(vm: EditorViewModel, ui: EditorUiState) {
         )
         if (index < ui.timeline.clips.lastIndex) TransitionSection(vm, clip)
         Hint(stringResource(R.string.clip_hint))
+    }
+}
+
+/** Silence removal and voice clean-up, near the top so they are easy to find. */
+@Composable
+private fun SmartSoundSection(vm: EditorViewModel, ui: EditorUiState, clip: Clip) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(RpColors.Electric.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.smart_sound_title), style = MaterialTheme.typography.titleSmall, color = RpColors.Electric)
+        Label(stringResource(R.string.silence_level))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SilenceLevel.entries.forEach { l ->
+                FilterChip(
+                    selected = ui.silenceLevel == l,
+                    onClick = { vm.setSilenceLevel(l) },
+                    label = {
+                        Text(stringResource(when (l) {
+                            SilenceLevel.LOW -> R.string.silence_low
+                            SilenceLevel.MEDIUM -> R.string.silence_medium
+                            SilenceLevel.HIGH -> R.string.silence_high
+                        }))
+                    },
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button(onClick = { vm.removeSilence(allClips = false) }, enabled = !ui.silenceBusy) {
+                Text(stringResource(R.string.silence_remove_clip))
+            }
+            if (ui.timeline.clips.size > 1) {
+                OutlinedButton(onClick = { vm.removeSilence(allClips = true) }, enabled = !ui.silenceBusy) {
+                    Text(stringResource(R.string.silence_remove_all))
+                }
+            }
+        }
+        FilterChip(
+            selected = clip.enhanceVoice,
+            onClick = { vm.setEnhanceVoice(!clip.enhanceVoice) },
+            label = { Text(stringResource(R.string.enhance_voice)) },
+        )
+        Hint(stringResource(R.string.smart_sound_hint))
     }
 }
 

@@ -13,7 +13,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.ai.media.VideoExporter
+import com.reelspro.ai.media.AudioLevels
 import com.reelspro.core.AudioItem
+import com.reelspro.core.MsRange
+import com.reelspro.core.SilenceLevel
+import com.reelspro.core.SilenceMath
+import com.reelspro.core.TimelineOps
 import com.reelspro.core.Clip
 import com.reelspro.core.Transition
 import com.reelspro.core.TransitionKind
@@ -308,6 +313,46 @@ class ExportTest {
         val music = rms(out, 1100, 1400)
         assertTrue("before the music the sound should be near silent, rms $before", before < 0.01)
         assertTrue("music should be audible from 1 s, rms $music", music > 0.03)
+    }
+
+    @Test
+    fun silenceRemovalCutsThePause() {
+        // 1 s of tone, 1.5 s of silence, 1 s of tone.
+        val gap = asset("gap.mp4")
+        val clip = Clip("g", Uri.fromFile(gap).toString(), 3500, 320, 240)
+        val t = Timeline(clips = listOf(clip), aspectId = "16:9", modeId = "fit")
+        val levels = kotlinx.coroutines.runBlocking {
+            AudioLevels.read(context, Uri.fromFile(gap), 0, 3500, SilenceMath.WINDOW_MS)
+        }
+        assertTrue("sound levels were read", levels != null)
+        val silences = SilenceMath.silences(levels!!, SilenceMath.WINDOW_MS, SilenceLevel.MEDIUM)
+        Log.i(TAG, "silences $silences")
+        assertEquals(1, silences.size)
+        val s = silences[0]
+        assertTrue("silence starts near 1.1 s: $s", abs(s.startMs - 1120) <= 80)
+        assertTrue("silence ends near 2.4 s: $s", abs(s.endMs - 2380) <= 80)
+        val r = TimelineOps.removeSilence(t, 0, silences, { "g2" })!!
+        assertEquals(2, r.timeline.clips.size)
+        val expected = r.timeline.totalMs
+        val out = export(r.timeline, "export-test-silence.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration ms, expected about $expected", abs(duration - expected) <= 200)
+        assertTrue("about 1.26 s shorter: $expected", abs(3500 - expected - 1260) <= 160)
+        // What is left still has sound right after the cut.
+        val afterCut = rms(out, 1300, 1600)
+        assertTrue("tone after the cut, rms $afterCut", afterCut > 0.01)
+    }
+
+    @Test
+    fun voiceCleanupRaisesQuietSpeech() {
+        val gap = asset("gap.mp4")
+        val raw = Clip("g", Uri.fromFile(gap).toString(), 3500, 320, 240)
+        val plain = export(Timeline(clips = listOf(raw), aspectId = "16:9", modeId = "fit"), "export-test-plain.mp4")
+        val clean = export(Timeline(clips = listOf(raw.copy(enhanceVoice = true)), aspectId = "16:9", modeId = "fit"), "export-test-clean.mp4")
+        val before = rms(plain, 600, 950)
+        val after = rms(clean, 600, 950)
+        assertTrue("cleaned voice should be louder: $before -> $after", after > before * 2)
+        assertTrue("the pause stays quiet, rms ${rms(clean, 1400, 2200)}", rms(clean, 1400, 2200) < 0.01)
     }
 
     private companion object { const val TAG = "ExportTest" }

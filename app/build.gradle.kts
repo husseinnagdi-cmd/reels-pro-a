@@ -13,8 +13,8 @@ android {
         applicationId = "com.reelspro.ai"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-phase2b"
+        versionCode = 4
+        versionName = "0.4.0-phase3a"
         vectorDrawables { useSupportLibrary = true }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

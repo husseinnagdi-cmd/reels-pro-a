@@ -89,6 +89,8 @@ object CompositionBuilder {
     ): EditedMediaItem {
         val video = mutableListOf<Effect>()
         val audio = mutableListOf<AudioProcessor>()
+        // Voice clean-up works on the original sound, before any speed change.
+        if (clip.enhanceVoice && !clip.isImage) audio += VoiceProcessor()
         val static = EffectMath.isStatic(timeline, index)
 
         if (clip.speed != 1f && !clip.isImage) {

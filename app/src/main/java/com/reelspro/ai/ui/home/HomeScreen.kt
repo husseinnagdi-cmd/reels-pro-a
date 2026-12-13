@@ -31,6 +31,10 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -57,6 +61,11 @@ import com.reelspro.ai.R
 import com.reelspro.ai.data.ProjectEntity
 import com.reelspro.ai.data.editState
 import com.reelspro.ai.ui.common.ProjectThumb
+import com.reelspro.ai.ui.editor.START_COLOR
+import com.reelspro.ai.ui.editor.START_EFFECTS
+import com.reelspro.ai.ui.editor.START_MUSIC
+import com.reelspro.ai.ui.editor.START_SILENCE
+import com.reelspro.ai.ui.editor.START_TEXT
 import com.reelspro.ai.ui.common.aspectLabel
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.Formatting
@@ -75,17 +84,30 @@ private data class Feature(
 fun HomeScreen(
     projects: List<ProjectEntity>,
     onNewProject: () -> Unit,
+    onStartWith: (String) -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenProjects: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val features = listOf(
+    // Tools that work today: each one picks videos and opens the editor on that tool.
+    val tools = listOf(
+        Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = null,
+            onClick = { onStartWith(START_SILENCE) }, subtitle = stringResource(R.string.feature_silence_desc)),
+        Feature(R.string.feature_music, Icons.Filled.MusicNote, phase = null,
+            onClick = { onStartWith(START_MUSIC) }, subtitle = stringResource(R.string.feature_music_desc)),
+        Feature(R.string.feature_text, Icons.Filled.TextFields, phase = null,
+            onClick = { onStartWith(START_TEXT) }, subtitle = stringResource(R.string.feature_text_desc)),
+        Feature(R.string.feature_effects, Icons.Filled.Movie, phase = null,
+            onClick = { onStartWith(START_EFFECTS) }, subtitle = stringResource(R.string.feature_effects_desc)),
+        Feature(R.string.feature_filters, Icons.Filled.Palette, phase = null,
+            onClick = { onStartWith(START_COLOR) }, subtitle = stringResource(R.string.feature_filters_desc)),
         Feature(R.string.feature_projects, Icons.Filled.FolderOpen, phase = null, onClick = onOpenProjects,
             subtitle = stringResource(R.string.projects_count, projects.size)),
+    )
+    val upcoming = listOf(
+        Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = 3),
         Feature(R.string.feature_auto_reels, Icons.Filled.AutoAwesome, phase = 5),
         Feature(R.string.feature_highlights, Icons.Filled.ContentCut, phase = 5),
-        Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = 3),
-        Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = 3),
         Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = 6),
         Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = 6),
     )
@@ -129,7 +151,11 @@ fun HomeScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(stringResource(R.string.home_tools), style = MaterialTheme.typography.titleMedium)
         }
-        items(features) { feature -> FeatureCard(feature) }
+        items(tools) { feature -> FeatureCard(feature) }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.home_upcoming), style = MaterialTheme.typography.titleMedium)
+        }
+        items(upcoming) { feature -> FeatureCard(feature) }
 
         if (recent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -229,6 +255,8 @@ private fun FeatureCard(feature: Feature) {
                 feature.subtitle,
                 style = MaterialTheme.typography.labelMedium,
                 color = RpColors.Electric,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
