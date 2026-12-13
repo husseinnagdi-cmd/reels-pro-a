@@ -27,7 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -361,7 +361,7 @@ private fun ToolsPanel(
     ) {
         ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP) { onTool(EditorTool.CLIP) }
         ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT) { onTool(EditorTool.TEXT) }
-        ToolTab(Icons.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
+        ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
         ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR) { onTool(EditorTool.COLOR) }
         ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS) { onTool(EditorTool.CANVAS) }
     }

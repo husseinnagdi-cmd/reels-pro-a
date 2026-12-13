@@ -80,8 +80,10 @@ class ExportTest {
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(file.absolutePath)
-            return r.getFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+            val b = r.getFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: error("No frame at $atMs ms")
+            Log.i(TAG, "frame @${atMs}ms is ${b.width}x${b.height}")
+            return b
         } finally {
             r.release()
         }
@@ -160,8 +162,13 @@ class ExportTest {
         val out = export(timeline, "export-test-1.mp4")
         val expected = CompositionBuilder.outputSize(timeline, ExportResolution.P480.shortSide)
 
-        val w = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
-        val h = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        // Some encoders only take landscape sizes, so Media3 may store a portrait video as
+        // landscape plus a rotation flag. Players apply the flag; compare the displayed size.
+        val codedW = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+        val codedH = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        val rotation = meta(out, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        Log.i(TAG, "coded ${codedW}x$codedH rotation $rotation")
+        val (w, h) = if (rotation % 180 == 0) codedW to codedH else codedH to codedW
         assertEquals("width", expected.width, w)
         assertEquals("height", expected.height, h)
         val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
