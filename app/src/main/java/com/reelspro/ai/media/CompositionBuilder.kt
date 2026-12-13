@@ -247,7 +247,30 @@ object CompositionBuilder {
                 listOf(editedItem(timeline, -1, c, bottomFrame, color, null))
             }
         }
-        // Over the whole frame, after the two parts are joined.
+        val audioSequences = timeline.audios.mapNotNull { audioSequence(context, it, timeline.totalMs) }
+        return Composition.Builder(listOf(EditedMediaItemSequence(upper), EditedMediaItemSequence(lower)) + audioSequences)
+            .experimentalSetForceAudioTrack(true)
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .setVideoCompositorSettings(SplitCompositorSettings(out))
+            .build()
+    }
+
+    /**
+     * Split screen with texts, logo or drawings is exported in two passes: Media3 1.5 draws
+     * overlays wrongly when several inputs are joined (the top part disappears), so the joined
+     * picture is made first without them, then they are drawn on it as a single input.
+     */
+    fun needsOverlayPass(timeline: Timeline): Boolean =
+        timeline.split.enabled && (timeline.texts.isNotEmpty() || timeline.logo != null || timeline.drawings.isNotEmpty())
+
+    /** The timeline for the first pass: everything but texts, logo and drawings. */
+    fun withoutOverlays(timeline: Timeline): Timeline =
+        timeline.copy(texts = emptyList(), logo = null, drawings = emptyList())
+
+    /** Second pass: the joined video from the first pass, with texts, logo and drawings on top. */
+    fun buildOverlayPass(context: Context, timeline: Timeline, video: File, shortSide: Int): Composition {
+        val out = outputSize(timeline, shortSide)
+        val topH = SplitMath.topHeight(out.height, timeline.split.divider)
         val overlays = mutableListOf<TextureOverlay>()
         timeline.texts.forEach { item ->
             val bitmap = OverlayRenderer.renderText(item, out.width, out.height)
@@ -255,19 +278,25 @@ object CompositionBuilder {
             overlays += TimedOverlay(bitmap, ax, ay, 1f, item.startMs * 1000, item.endMs * 1000)
         }
         val logo = timeline.logo
+        val logoBitmap = logo?.let {
+            val (w, h) = OverlayMath.logoSizePx(it, out.width.toFloat())
+            OverlayRenderer.loadLogo(it.path, w.toInt(), h.toInt())
+        }
         if (logo != null && logoBitmap != null) {
             val (cx, cy) = OverlayMath.logoCenter(logo, out.width.toFloat(), out.height.toFloat())
             val (ax, ay) = OverlayMath.toNdc(cx, cy)
             overlays += TimedOverlay(logoBitmap, ax, ay, logo.opacity.coerceIn(0f, 1f), 0L, Long.MAX_VALUE)
         }
         overlays += drawingOverlays(timeline, out, topH)
-        val effects = if (overlays.isEmpty()) Effects.EMPTY else Effects(emptyList(), listOf(OverlayEffect(ImmutableList.copyOf(overlays))))
-        val audioSequences = timeline.audios.mapNotNull { audioSequence(context, it, timeline.totalMs) }
-        return Composition.Builder(listOf(EditedMediaItemSequence(upper), EditedMediaItemSequence(lower)) + audioSequences)
+        val video0 = mutableListOf<Effect>(
+            Presentation.createForWidthAndHeight(out.width, out.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        )
+        if (overlays.isNotEmpty()) video0 += OverlayEffect(ImmutableList.copyOf(overlays))
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
+            .setEffects(Effects(emptyList(), video0))
+            .build()
+        return Composition.Builder(listOf(EditedMediaItemSequence(item)))
             .experimentalSetForceAudioTrack(true)
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .setVideoCompositorSettings(SplitCompositorSettings(out))
-            .setEffects(effects)
             .build()
     }
 

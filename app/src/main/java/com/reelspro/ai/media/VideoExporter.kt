@@ -62,6 +62,7 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
     private var transformer: Transformer? = null
     private var pollJob: Job? = null
     private var outputFile: File? = null
+    private var tempFile: File? = null
 
     val isRunning: Boolean get() = transformer != null
 
@@ -71,29 +72,67 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         val file = request.keepFile ?: File(dir, request.fileName)
         if (file.exists()) file.delete()
         outputFile = file
+        val startedAt = SystemClock.elapsedRealtime()
+        val shortSide = request.resolution.shortSide
 
-        val composition = try {
-            CompositionBuilder.build(context, request.timeline, request.resolution.shortSide)
-        } catch (e: Exception) {
-            _state.value = State.Failed(e.message ?: e.javaClass.simpleName)
+        if (!CompositionBuilder.needsOverlayPass(request.timeline)) {
+            val composition = buildOrFail { CompositionBuilder.build(context, request.timeline, shortSide) } ?: return
+            runPass(composition, file, request.codec, request.bitrateBps, 0, 100, startedAt) { onExportCompleted(request) }
             return
         }
+        // Split screen with texts, logo or drawings: join the two parts first, then draw on top.
+        val joined = File(dir, "split-joined.mp4").apply { delete() }
+        tempFile = joined
+        val first = buildOrFail {
+            CompositionBuilder.build(context, CompositionBuilder.withoutOverlays(request.timeline), shortSide)
+        } ?: return
+        val joinedBitrate = (request.bitrateBps * 2).coerceIn(8_000_000, 40_000_000)
+        runPass(first, joined, VideoCodec.H264, joinedBitrate, 0, 80, startedAt) {
+            val second = buildOrFail { CompositionBuilder.buildOverlayPass(context, request.timeline, joined, shortSide) }
+                ?: return@runPass
+            runPass(second, file, request.codec, request.bitrateBps, 80, 100, startedAt) {
+                joined.delete()
+                tempFile = null
+                onExportCompleted(request)
+            }
+        }
+    }
+
+    private inline fun buildOrFail(build: () -> Composition): Composition? = try {
+        build()
+    } catch (e: Exception) {
+        outputFile?.delete()
+        tempFile?.delete()
+        _state.value = State.Failed(e.message ?: e.javaClass.simpleName)
+        null
+    }
+
+    /** One Transformer run; its progress is shown as [from]..[to] of the whole export. */
+    private fun runPass(
+        composition: Composition,
+        file: File,
+        codec: VideoCodec,
+        bitrateBps: Int,
+        from: Int,
+        to: Int,
+        startedAt: Long,
+        onDone: () -> Unit,
+    ) {
+        file.delete()
         val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
-            .setRequestedVideoEncoderSettings(
-                VideoEncoderSettings.Builder().setBitrate(request.bitrateBps).build()
-            )
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrateBps).build())
             .setEnableFallback(true)
             .build()
-        val mimeType = if (request.codec == VideoCodec.H265) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
-        val startedAt = SystemClock.elapsedRealtime()
-
+        val mimeType = if (codec == VideoCodec.H265) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
         val t = Transformer.Builder(context.applicationContext)
             .setVideoMimeType(mimeType)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoderFactory)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    onExportCompleted(request)
+                    transformer = null
+                    pollJob?.cancel()
+                    onDone()
                 }
 
                 override fun onError(
@@ -107,12 +146,13 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
             .build()
 
         transformer = t
-        _state.value = State.Running(progress = null, etaMs = null)
+        if (from == 0) _state.value = State.Running(progress = null, etaMs = null)
         try {
             t.start(composition, file.absolutePath)
         } catch (e: Exception) {
             transformer = null
-            file.delete()
+            outputFile?.delete()
+            tempFile?.delete()
             _state.value = State.Failed(e.message ?: e.javaClass.simpleName)
             return
         }
@@ -121,7 +161,7 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
             val holder = ProgressHolder()
             while (isActive && transformer === t) {
                 if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                    val p = holder.progress
+                    val p = from + holder.progress * (to - from) / 100
                     _state.value = State.Running(p, ExportMath.etaMs(SystemClock.elapsedRealtime() - startedAt, p))
                 }
                 delay(250)
@@ -135,6 +175,7 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         pollJob?.cancel()
         t.cancel()
         outputFile?.delete()
+        tempFile?.delete()
         _state.value = State.Cancelled
     }
 
@@ -174,6 +215,7 @@ class VideoExporter(private val context: Context, private val scope: CoroutineSc
         transformer = null
         pollJob?.cancel()
         outputFile?.delete()
+        tempFile?.delete()
         android.util.Log.e("VideoExporter", "export failed", e)
         // Where it broke (first lines of the cause), so a failed export can be diagnosed.
         val cause = e.cause?.let { c ->
