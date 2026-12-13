@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -117,7 +119,10 @@ class EditorUiTest {
             Thread.sleep(300)
         }
         tap("toolClip")
-        tap("openCut")
+        // The "deleted" message can sit over the bottom of the panel, so press the button by its action.
+        waitTag("openCut")
+        rule.onNodeWithTag("openCut").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
         waitTag("cutScrubber", 10_000)
         rule.waitForIdle()
     }
