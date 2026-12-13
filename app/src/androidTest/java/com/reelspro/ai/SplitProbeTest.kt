@@ -26,6 +26,14 @@ import org.junit.runner.RunWith
 import java.io.File
 import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.core.Clip
+import com.reelspro.core.TextItem
+import com.reelspro.core.Drawing
+import com.reelspro.core.DrawKind
+import com.google.common.collect.ImmutableList
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.RgbFilter
 import com.reelspro.core.SplitMath
 import com.reelspro.core.Timeline
 import java.io.FileOutputStream
@@ -78,6 +86,8 @@ class SplitProbeTest {
         return when {
             r < 50 && g < 50 && b < 50 -> "k"
             g > 120 && r < 80 && b < 80 -> "G"
+            r > 150 && g > 150 && b < 80 -> "Y"
+            r > 150 && g < 80 && b > 150 -> "M"
             b > 120 && r < 80 && g < 80 -> "B"
             else -> "?"
         }
@@ -111,27 +121,31 @@ class SplitProbeTest {
         }
         val black = File(context.cacheDir, "probe-black.mp4")
         context.assets.open("black.mp4").use { input -> FileOutputStream(black).use { input.copyTo(it) } }
-        variant("G raw gaps") {
-            Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 3000, listOf(p))),
-                EditedMediaItemSequence(item(black, 500, listOf(p)), item(blue, 2000, listOf(p)), item(black, 500, listOf(p))),
-            )).setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
-        }
-        variant("H raw single lower 3s") {
-            Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 3000, listOf(p))),
-                EditedMediaItemSequence(item(black, 3000, listOf(p))),
-            )).setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
-        }
         val talk = Clip("talk", Uri.fromFile(green).toString(), 3000, 640, 360)
         val match = Clip("match", Uri.fromFile(blue).toString(), 2000, 360, 640)
-        val base = Timeline(clips = listOf(talk), aspectId = "9:16", modeId = "crop")
-        variant("E app lower at 0") {
-            CompositionBuilder.build(context, SplitMath.add(base, match.copy(trimEndMs = 2000), 0).let {
-                it.copy(clips = listOf(talk.copy(trimEndMs = 2000)))
-            }, 480)
+        val base = SplitMath.add(Timeline(clips = listOf(talk), aspectId = "9:16", modeId = "crop"), match, 500)
+        val text = TextItem(id = "t", text = "XX", startMs = 500, endMs = 1500, x = 0.5f, y = 0.1f, size = 0.08f,
+            color = Color.YELLOW, background = Color.YELLOW, bold = true)
+        val drawing = Drawing("d", DrawKind.LINE.id, 0.05f, 0.5f, 0.95f, 0.5f, 1500, 2500, color = Color.RED)
+        variant("F1 text") { CompositionBuilder.build(context, base.copy(texts = listOf(text)), 480) }
+        variant("F2 drawing") { CompositionBuilder.build(context, base.copy(drawings = listOf(drawing)), 480) }
+        variant("F3 raw overlay effect") {
+            val bmp = Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.YELLOW) }
+            Composition.Builder(listOf(
+                EditedMediaItemSequence(item(green, 2000, listOf(p))),
+                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
+            )).setVideoCompositorSettings(Settings(w, h, top, bottom))
+                .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bmp))))))
+                .build()
         }
-        variant("F app gaps") { CompositionBuilder.build(context, SplitMath.add(base, match, 500), 480) }
+        variant("F4 raw rgb effect") {
+            Composition.Builder(listOf(
+                EditedMediaItemSequence(item(green, 2000, listOf(p))),
+                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
+            )).setVideoCompositorSettings(Settings(w, h, top, bottom))
+                .setEffects(Effects(emptyList(), listOf(RgbFilter.createInvertedFilter())))
+                .build()
+        }
         fail("PROBE " + results.joinToString(" ## "))
     }
 }
