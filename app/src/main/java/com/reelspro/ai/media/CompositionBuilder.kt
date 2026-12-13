@@ -94,6 +94,118 @@ object CompositionBuilder {
             TimedOverlay(bitmap, ax, ay, 1f, d.startMs * 1000, d.endMs * 1000)
         }
 
+    private fun editedItem(
+        timeline: Timeline,
+        index: Int,
+        clip: Clip,
+        frame: ItemFrame,
+        color: ColorTransform?,
+        logoBitmap: Bitmap?,
+    ): EditedMediaItem {
+        val out = frame.out
+        val video = mutableListOf<Effect>()
+        val audio = mutableListOf<AudioProcessor>()
+        // Voice clean-up works on the original sound, before any speed change.
+        if (clip.enhanceVoice && !clip.isImage) audio += VoiceProcessor()
+        val static = !frame.fx || EffectMath.isStatic(timeline, index)
+
+        if (clip.speed != 1f && !clip.isImage) {
+            video += SpeedChangeEffect(clip.speed)
+            audio += SpeedChangingAudioProcessor(ConstantSpeed(clip.speed))
+        }
+        if (static) {
+            if (clip.volume * frame.volume != 1f) {
+                audio += ChannelMixingAudioProcessor().apply {
+                    putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(clip.volume * frame.volume))
+                    putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(clip.volume))
+                }
+            }
+        } else {
+            // Transitions fade the sound together with the picture.
+            audio += GainProcessor { localMs -> clip.volume * frame.volume * EffectMath.clipFx(timeline, index, localMs).gain }
+        }
+        if (clip.rotation != 0) {
+            // Media3 turns counter-clockwise; the app's rotation is clockwise.
+            video += ScaleAndRotateTransformation.Builder().setRotationDegrees((360 - clip.rotation).toFloat()).build()
+        }
+
+        val ratio = frame.ratio
+        if (frame.mode == FrameMode.CROP) {
+            val region = FrameMath.cropRegion(clip.source, ratio, frame.pan)
+            if (!region.isFull && clip.follow.isNotEmpty()) {
+                // Smart reframe: move the picture so the window's center lands in the middle,
+                // then cut a centered window of the same size.
+                val horizontal = region.width < 1f
+                val w = if (horizontal) region.width else region.height
+                video += FollowTransform(horizontal) { localMs ->
+                    val pan = clip.panAt(clip.trimStartMs + (localMs * clip.speed).toLong(), frame.pan)
+                    (1f - w) * pan + w / 2f
+                }
+                video += if (horizontal) Crop(-w, w, -1f, 1f) else Crop(-1f, 1f, -w, w)
+            } else if (!region.isFull) {
+                val ndc = FrameMath.toNdc(region)
+                video += Crop(ndc.left, ndc.right, ndc.bottom, ndc.top)
+            }
+        }
+        video += Presentation.createForWidthAndHeight(
+            out.width,
+            out.height,
+            if (timeline.mode == FrameMode.CROP) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            else Presentation.LAYOUT_SCALE_TO_FIT,
+        )
+        if (static) {
+            if (clip.zoom * frame.zoom > 1f) video += ZoomTransform { clip.zoom * frame.zoom }
+            if (color != null) {
+                val m = color.toGlMatrix4()
+                video += RgbMatrix { _, _ -> m }
+            }
+        } else {
+            video += ZoomTransform { localMs -> EffectMath.clipFx(timeline, index, localMs).scale * frame.zoom }
+            video += FxColor(color) { localMs -> EffectMath.clipFx(timeline, index, localMs) }
+        }
+
+        val overlays = mutableListOf<TextureOverlay>()
+        if (frame.overlays) timeline.textWindowsForClip(index).forEach { window ->
+            val bitmap = OverlayRenderer.renderText(window.item, out.width, out.height)
+            val (ax, ay) = OverlayMath.toNdc(window.item.x, window.item.y)
+            overlays += TimedOverlay(bitmap, ax, ay, 1f, window.startMs * 1000, window.endMs * 1000)
+        }
+        val logo = timeline.logo
+        if (frame.overlays && logo != null && logoBitmap != null) {
+            val (cx, cy) = OverlayMath.logoCenter(logo, out.width.toFloat(), out.height.toFloat())
+            val (ax, ay) = OverlayMath.toNdc(cx, cy)
+            overlays += TimedOverlay(logoBitmap, ax, ay, logo.opacity.coerceIn(0f, 1f), 0L, Long.MAX_VALUE)
+        }
+        if (overlays.isNotEmpty()) video += OverlayEffect(ImmutableList.copyOf(overlays))
+
+        if (clip.isImage) {
+            val imageItem = MediaItem.Builder()
+                .setUri(Uri.parse(clip.uri))
+                .setMimeType(clip.mimeType ?: MimeTypes.IMAGE_JPEG)
+                .setImageDurationMs(clip.outputMs)
+                .build()
+            @Suppress("DEPRECATION")
+            return EditedMediaItem.Builder(imageItem)
+                .setDurationUs(clip.outputMs * 1000)
+                .setFrameRate(IMAGE_FPS)
+                .setEffects(Effects(emptyList(), video))
+                .build()
+        }
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.parse(clip.uri))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(clip.trimStartMs)
+                    .setEndPositionMs(clip.trimEndMs)
+                    .build()
+            )
+            .build()
+        return EditedMediaItem.Builder(mediaItem)
+            .setRemoveAudio(frame.volume <= 0f)
+            .setEffects(Effects(audio, video))
+            .build()
+    }
+
     /** How one item is framed: its own output size and crop, and whether texts and transitions go on it. */
     private data class ItemFrame(
         val out: VideoSize,
