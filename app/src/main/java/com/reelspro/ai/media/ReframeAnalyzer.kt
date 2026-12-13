@@ -88,7 +88,7 @@ object ReframeAnalyzer {
     }
 
     /** Center of the largest face (0..1, 0..1), or null. */
-    private fun faceCenter(frame: Bitmap): Pair<Float, Float>? {
+    internal fun faceCenter(frame: Bitmap): Pair<Float, Float>? {
         val w = frame.width and 1.inv()
         val h = frame.height
         if (w < 16 || h < 16) return null

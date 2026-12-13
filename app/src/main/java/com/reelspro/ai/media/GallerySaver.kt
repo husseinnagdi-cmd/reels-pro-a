@@ -34,4 +34,27 @@ object GallerySaver {
         }
         return uri
     }
+
+    /** Saves a picture into the gallery (Pictures/ReelsProAI) as JPEG. */
+    fun saveImage(context: Context, bitmap: android.graphics.Bitmap, displayName: String): Uri {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$RELATIVE_DIR")
+            put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis())
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, values) ?: throw IOException("Could not create a gallery entry")
+        try {
+            val out = resolver.openOutputStream(uri) ?: throw IOException("Could not write to the gallery")
+            out.use { if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)) throw IOException("Could not encode") }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
+        return uri
+    }
 }

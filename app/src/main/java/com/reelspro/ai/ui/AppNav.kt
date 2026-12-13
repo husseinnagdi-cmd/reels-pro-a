@@ -37,6 +37,8 @@ import com.reelspro.ai.ui.editor.EditorScreen
 import com.reelspro.ai.ui.editor.START_SILENCE
 import com.reelspro.ai.ui.editor.START_CAPTIONS
 import com.reelspro.ai.ui.highlights.HighlightsScreen
+import com.reelspro.ai.ui.cover.CoverScreen
+import com.reelspro.ai.ui.templates.TemplatesScreen
 import com.reelspro.ai.ui.home.HomeScreen
 import com.reelspro.core.HighlightMode
 import android.net.Uri
@@ -52,6 +54,9 @@ private object Routes {
     fun editor(id: Long, start: String? = null) = if (start == null) "editor/$id" else "editor/$id?start=$start"
     const val HIGHLIGHTS = "highlights?uri={uri}&kind={kind}"
     fun highlights(uri: Uri, kind: String) = "highlights?uri=${Uri.encode(uri.toString())}&kind=$kind"
+    const val COVER = "cover?uri={uri}"
+    fun cover(uri: Uri) = "cover?uri=${Uri.encode(uri.toString())}"
+    const val TEMPLATES = "templates"
 }
 
 /** What a "best moments" shortcut on the home screen asks for. */
@@ -101,6 +106,10 @@ fun AppNav() {
         pendingMoments = kind
         singleVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
+    // Cover maker: one video.
+    val coverVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) nav.navigate(Routes.cover(uri))
+    }
     // Shortcuts: pick videos, make a project, open the editor on one tool.
     val startWith: (String) -> Unit = { start ->
         pendingStart = start
@@ -120,6 +129,8 @@ fun AppNav() {
                     onNewProject = newProject,
                     onStartWith = startWith,
                     onFindMoments = findMoments,
+                    onMakeCover = { coverVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                    onTemplates = { nav.navigate(Routes.TEMPLATES) },
                     onOpenProject = { nav.navigate(Routes.editor(it)) },
                     onOpenProjects = { nav.navigate(Routes.PROJECTS) },
                     onOpenSettings = { nav.navigate(Routes.SETTINGS) },
@@ -147,6 +158,18 @@ fun AppNav() {
                 val id = entry.arguments?.getLong("projectId") ?: 0L
                 val start = entry.arguments?.getString("start")
                 EditorScreen(projectId = id, start = start, onBack = { nav.popBackStack() })
+            }
+            composable(
+                Routes.COVER,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType }),
+            ) { entry ->
+                CoverScreen(uri = Uri.parse(entry.arguments?.getString("uri").orEmpty()), onBack = { nav.popBackStack() })
+            }
+            composable(Routes.TEMPLATES) {
+                TemplatesScreen(
+                    onOpenProject = { id -> nav.navigate(Routes.editor(id)) { popUpTo(Routes.HOME) } },
+                    onBack = { nav.popBackStack() },
+                )
             }
             composable(
                 Routes.HIGHLIGHTS,

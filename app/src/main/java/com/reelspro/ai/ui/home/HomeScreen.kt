@@ -89,6 +89,8 @@ fun HomeScreen(
     onNewProject: () -> Unit,
     onStartWith: (String) -> Unit,
     onFindMoments: (String) -> Unit,
+    onMakeCover: () -> Unit,
+    onTemplates: () -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenProjects: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -113,12 +115,12 @@ fun HomeScreen(
             onClick = { onStartWith(START_EFFECTS) }, subtitle = stringResource(R.string.feature_effects_desc)),
         Feature(R.string.feature_filters, Icons.Filled.Palette, phase = null,
             onClick = { onStartWith(START_COLOR) }, subtitle = stringResource(R.string.feature_filters_desc)),
+        Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = null, onClick = onTemplates,
+            subtitle = stringResource(R.string.feature_templates_desc)),
+        Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = null, onClick = onMakeCover,
+            subtitle = stringResource(R.string.feature_thumbnail_desc)),
         Feature(R.string.feature_projects, Icons.Filled.FolderOpen, phase = null, onClick = onOpenProjects,
             subtitle = stringResource(R.string.projects_count, projects.size)),
-    )
-    val upcoming = listOf(
-        Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = 6),
-        Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = 6),
     )
     val recent = projects.take(3)
 
@@ -161,10 +163,6 @@ fun HomeScreen(
             Text(stringResource(R.string.home_tools), style = MaterialTheme.typography.titleMedium)
         }
         items(tools) { feature -> FeatureCard(feature) }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Text(stringResource(R.string.home_upcoming), style = MaterialTheme.typography.titleMedium)
-        }
-        items(upcoming) { feature -> FeatureCard(feature) }
 
         if (recent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
