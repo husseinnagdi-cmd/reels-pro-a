@@ -165,7 +165,10 @@ fun CutScrubber(vm: EditorViewModel, ui: EditorUiState, wave: Map<String, FloatA
                     val tx = x(tick)
                     drawLine(Color.White.copy(alpha = 0.18f), Offset(tx, labelBand), Offset(tx, h), strokeWidth = 1f)
                     val label = if (step < 1_000L) Formatting.precise(tick) else Formatting.time(tick)
-                    drawText(measurer, label, Offset(tx + 3f, 0f), labelStyle)
+                    // Measured first: drawing text that starts past the right edge throws.
+                    val layout = measurer.measure(label, labelStyle)
+                    val lx = tx + 3f
+                    if (lx >= 0f && lx + layout.size.width <= w) drawText(layout, topLeft = Offset(lx, 0f))
                 }
                 tick += step
             }
@@ -214,7 +217,9 @@ fun CutScrubber(vm: EditorViewModel, ui: EditorUiState, wave: Map<String, FloatA
                         close()
                     }
                     drawPath(p, RpColors.Magenta)
-                    drawText(measurer, if (isStart) "[" else "]", Offset(if (isStart) ex + 3f else ex - 9f, labelBand), edgeStyle)
+                    val mark = measurer.measure(if (isStart) "[" else "]", edgeStyle)
+                    val mx = if (isStart) ex + 3f else ex - 3f - mark.size.width
+                    if (mx >= 0f && mx + mark.size.width <= w) drawText(mark, topLeft = Offset(mx, labelBand))
                 }
             }
 
