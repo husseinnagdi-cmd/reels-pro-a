@@ -24,6 +24,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import com.reelspro.ai.media.CompositionBuilder
+import com.reelspro.core.Clip
+import com.reelspro.core.SplitMath
+import com.reelspro.core.Timeline
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -100,38 +104,34 @@ class SplitProbeTest {
         fun variant(label: String, build: () -> Composition) {
             results += try {
                 val f = run(label, build())
-                "$label: ${profile(f, 500)} | ${profile(f, 1500)}"
+                "$label: ${profile(f, 200)} | ${profile(f, 1000)}"
             } catch (e: Exception) {
                 "$label: failed ${e.javaClass.simpleName} ${e.message} ${e.cause}"
             }
         }
-        variant("A green-first") {
+        val black = File(context.cacheDir, "probe-black.mp4")
+        context.assets.open("black.mp4").use { input -> FileOutputStream(black).use { input.copyTo(it) } }
+        variant("G raw gaps") {
             Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 2000, listOf(p))),
-                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
+                EditedMediaItemSequence(item(green, 3000, listOf(p))),
+                EditedMediaItemSequence(item(black, 500, listOf(p)), item(blue, 2000, listOf(p)), item(black, 500, listOf(p))),
             )).setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
         }
-        variant("B blue-first") {
+        variant("H raw single lower 3s") {
             Composition.Builder(listOf(
-                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
-                EditedMediaItemSequence(item(green, 2000, listOf(p))),
+                EditedMediaItemSequence(item(green, 3000, listOf(p))),
+                EditedMediaItemSequence(item(black, 3000, listOf(p))),
             )).setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
         }
-        variant("C full-size default") {
-            val full = Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-            Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 2000, listOf(full))),
-                EditedMediaItemSequence(item(blue, 2000, listOf(full))),
-            )).setVideoCompositorSettings(Settings(w, h, OverlaySettings.Builder().build(), OverlaySettings.Builder().setScale(0.5f, 0.5f).build())).build()
+        val talk = Clip("talk", Uri.fromFile(green).toString(), 3000, 640, 360)
+        val match = Clip("match", Uri.fromFile(blue).toString(), 2000, 360, 640)
+        val base = Timeline(clips = listOf(talk), aspectId = "9:16", modeId = "crop")
+        variant("E app lower at 0") {
+            CompositionBuilder.build(context, SplitMath.add(base, match.copy(trimEndMs = 2000), 0).let {
+                it.copy(clips = listOf(talk.copy(trimEndMs = 2000)))
+            }, 480)
         }
-        variant("D force-audio hdr") {
-            Composition.Builder(listOf(
-                EditedMediaItemSequence(item(green, 2000, listOf(p))),
-                EditedMediaItemSequence(item(blue, 2000, listOf(p))),
-            )).experimentalSetForceAudioTrack(true)
-                .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-                .setVideoCompositorSettings(Settings(w, h, top, bottom)).build()
-        }
+        variant("F app gaps") { CompositionBuilder.build(context, SplitMath.add(base, match, 500), 480) }
         fail("PROBE " + results.joinToString(" ## "))
     }
 }
