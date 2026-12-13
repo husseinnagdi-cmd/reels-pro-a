@@ -47,6 +47,7 @@ import com.reelspro.ai.R
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.AudioKind
 import com.reelspro.core.Clip
+import com.reelspro.core.SplitMath
 import com.reelspro.core.Timeline
 import kotlin.math.roundToInt
 
@@ -70,6 +71,10 @@ fun TimelineStrip(
     onAddClip: () -> Unit,
     modifier: Modifier = Modifier,
     marks: List<TimelineMark> = emptyList(),
+    selectedLowerId: String? = null,
+    onSelectLower: (String) -> Unit = {},
+    selectedDrawingId: String? = null,
+    onSelectDrawing: (String) -> Unit = {},
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -145,6 +150,66 @@ fun TimelineStrip(
                                         .fillMaxHeight()
                                         .background(color)
                                 )
+                            }
+                        }
+                        val showLower = timeline.split.enabled && timeline.lower.isNotEmpty()
+                        if (showLower) {
+                            Spacer(Modifier.height(6.dp))
+                            // Split screen: the match clips under the talking clips.
+                            Box(
+                                Modifier
+                                    .width(trackWidth)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(RpColors.SurfaceHigh)
+                            ) {
+                                SplitMath.segments(timeline.lower, timeline.totalMs).filterNot { it.isGap }.forEach { seg ->
+                                    val l = timeline.lower[seg.index]
+                                    val x = seg.startMs.toFloat() / total * trackPx
+                                    val w = seg.lengthMs.toFloat() / total * trackPx
+                                    ClipBlock(
+                                        clip = l.clip,
+                                        strip = filmstrips[l.clip.uri],
+                                        selected = l.clip.id == selectedLowerId,
+                                        modifier = Modifier
+                                            .absoluteOffset { IntOffset(x.roundToInt(), 0) }
+                                            .width(with(density) { (w - 2f).coerceAtLeast(2f).toDp() })
+                                            .fillMaxHeight()
+                                            .pointerInput(l.clip.id, seg.startMs, total, trackPx) {
+                                                val segStart = seg.startMs
+                                                detectTapGestures { o ->
+                                                    onSelectLower(l.clip.id)
+                                                    onSeek(segStart + (o.x / trackPx * total).toLong())
+                                                }
+                                            },
+                                    )
+                                }
+                            }
+                        }
+                        val showDrawings = timeline.drawings.isNotEmpty()
+                        if (showDrawings) {
+                            Spacer(Modifier.height(6.dp))
+                            // Arrows and circles.
+                            Box(
+                                Modifier
+                                    .width(trackWidth)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(RpColors.SurfaceHigh)
+                            ) {
+                                timeline.drawings.forEach { d ->
+                                    val x = d.startMs.toFloat() / total * trackPx
+                                    val w = ((d.endMs - d.startMs).toFloat() / total * trackPx).coerceAtLeast(6f)
+                                    Box(
+                                        Modifier
+                                            .absoluteOffset { IntOffset(x.roundToInt(), 0) }
+                                            .width(with(density) { w.toDp() })
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(d.color).copy(alpha = if (d.id == selectedDrawingId) 1f else 0.5f))
+                                            .pointerInput(d.id) { detectTapGestures { onSelectDrawing(d.id) } }
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
@@ -224,7 +289,12 @@ fun TimelineStrip(
                         Modifier
                             .absoluteOffset { IntOffset((playheadPx - with(density) { 1.5.dp.toPx() }).roundToInt(), 0) }
                             .width(3.dp)
-                            .height(if (timeline.audios.isEmpty()) 86.dp else 112.dp)
+                            .height(
+                                86.dp +
+                                    (if (timeline.audios.isEmpty()) 0.dp else 26.dp) +
+                                    (if (timeline.split.enabled && timeline.lower.isNotEmpty()) 38.dp else 0.dp) +
+                                    (if (timeline.drawings.isEmpty()) 0.dp else 22.dp)
+                            )
                             .background(RpColors.Electric)
                     )
                 }

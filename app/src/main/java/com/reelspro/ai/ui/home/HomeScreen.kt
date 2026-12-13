@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SportsSoccer
@@ -68,6 +69,7 @@ import com.reelspro.ai.ui.editor.START_CAPTIONS
 import com.reelspro.ai.ui.editor.START_EFFECTS
 import com.reelspro.ai.ui.editor.START_MUSIC
 import com.reelspro.ai.ui.editor.START_SILENCE
+import com.reelspro.ai.ui.editor.START_SPLIT
 import com.reelspro.ai.ui.editor.START_TEXT
 import com.reelspro.ai.ui.common.aspectLabel
 import com.reelspro.ai.ui.theme.RpColors
@@ -103,6 +105,8 @@ fun HomeScreen(
             onClick = { onFindMoments(MomentsKind.MOMENTS) }, subtitle = stringResource(R.string.feature_highlights_desc)),
         Feature(R.string.feature_football, Icons.Filled.SportsSoccer, phase = null,
             onClick = { onFindMoments(MomentsKind.FOOTBALL) }, subtitle = stringResource(R.string.feature_football_desc)),
+        Feature(R.string.feature_split, Icons.Filled.ViewAgenda, phase = null,
+            onClick = { onStartWith(START_SPLIT) }, subtitle = stringResource(R.string.feature_split_desc)),
         Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = null,
             onClick = { onStartWith(START_CAPTIONS) }, subtitle = stringResource(R.string.feature_captions_desc)),
         Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = null,

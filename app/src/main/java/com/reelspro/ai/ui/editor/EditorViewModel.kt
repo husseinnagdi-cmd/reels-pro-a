@@ -31,6 +31,7 @@ import com.reelspro.ai.data.ProjectRepository
 import com.reelspro.ai.data.timeline
 import com.reelspro.ai.media.AudioLevels
 import com.reelspro.ai.media.AudioPreview
+import com.reelspro.ai.media.LowerPreview
 import com.reelspro.ai.media.VoiceProcessor
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.VideoProbe
@@ -50,6 +51,8 @@ import com.reelspro.core.MsRange
 import com.reelspro.core.SilenceLevel
 import com.reelspro.core.SilenceMath
 import com.reelspro.core.SilenceSettings
+import com.reelspro.core.SplitLayout
+import com.reelspro.core.SplitMath
 import com.reelspro.core.FoundCut
 import com.reelspro.core.CaptionStyle
 import com.reelspro.ai.media.CaptionMaker
@@ -150,6 +153,13 @@ data class EditorUiState(
     val captionsProgress: Float = 0f,
     /** Waiting for the user to allow the phone's online speech service. */
     val captionsAskOnline: Boolean = false,
+    /** Lower track clip in the split-screen preview right now (null: gap or split off). */
+    val lowerShown: Int? = null,
+    /** Lower track clip picked in the split-screen panel, by clip id. */
+    val selectedLowerId: String? = null,
+    /** Drawing tool picked: a drag on the picture adds this shape; null when not drawing. */
+    val drawKind: com.reelspro.core.DrawKind? = null,
+    val selectedDrawingId: String? = null,
     val exportSettings: ExportSettings = ExportSettings(),
     val h265Supported: Boolean = false,
 ) {
@@ -157,6 +167,9 @@ data class EditorUiState(
     val selected: Clip? get() = timeline.clips.getOrNull(selectedClip)
     val selectedText: TextItem? get() = timeline.texts.firstOrNull { it.id == selectedTextId }
     val selectedAudio: AudioItem? get() = timeline.audios.firstOrNull { it.id == selectedAudioId }
+    val lowerClip: Clip? get() = lowerShown?.let { timeline.lower.getOrNull(it)?.clip }
+    val selectedLower: com.reelspro.core.LowerClip? get() = timeline.lower.firstOrNull { it.clip.id == selectedLowerId }
+    val selectedDrawing: com.reelspro.core.Drawing? get() = timeline.drawings.firstOrNull { it.id == selectedDrawingId }
     /** Clip shown in the preview right now. */
     val previewClip: Clip? get() = timeline.clips.getOrNull(if (scrubSourceMs != null) selectedClip else playingClip)
     val previewSource: VideoSize
@@ -190,6 +203,9 @@ class EditorViewModel(
     }).build()
     val exporter = VideoExporter(app, viewModelScope)
     private val audioPreview = AudioPreview(app)
+    private val lowerPreview = LowerPreview(app)
+    /** Player for the lower half of a split screen. */
+    val lowerPlayer: Player get() = lowerPreview.player
 
     /** Current photo when the player is on an image clip (ExoPlayer hands images out as bitmaps). */
     private val _previewImage = MutableStateFlow<ImageBitmap?>(null)
@@ -291,6 +307,7 @@ class EditorViewModel(
         player.prepare()
         startTicker()
         timeline.clips.forEach { loadFilmstrip(it) }
+        timeline.lower.forEach { loadFilmstrip(it.clip) }
     }
 
     // ---------- player ----------
@@ -364,11 +381,14 @@ class EditorViewModel(
                     val ui = _ui.value
                     // Voice-over recording is muted in the preview and stops at the end of the video.
                     audioPreview.sync(t, ui.positionMs, player.isPlaying && recorder == null)
+                    val shown = lowerPreview.sync(t, ui.positionMs, player.isPlaying, muted = recorder != null)
+                    if (shown != ui.lowerShown) _ui.update { it.copy(lowerShown = shown) }
                     if (recorder != null && (player.playbackState == Player.STATE_ENDED || ui.positionMs >= t.totalMs - 40)) {
                         stopRecording()
                     }
                 } else {
                     audioPreview.pauseAll()
+                    lowerPreview.pause()
                 }
                 delay(if (player.isPlaying) 33L else 150L)
             }
@@ -1140,6 +1160,114 @@ class EditorViewModel(
 
     fun commitCurrent() = commit(_ui.value.timeline)
 
+    // ---------- split screen ----------
+
+    /** Turns split screen on (as a 9:16 reel: talking on top, match below) or off. */
+    fun setSplit(on: Boolean) {
+        val t = _ui.value.timeline
+        if (t.split.enabled == on) return
+        var n = t.copy(split = t.split.copy(enabled = on))
+        if (on && t.aspect != AspectPreset.PORTRAIT_9_16) {
+            n = n.copy(aspectId = AspectPreset.PORTRAIT_9_16.id, clips = n.clips.map { it.copy(follow = emptyList()) })
+        }
+        if (!on) _ui.update { it.copy(drawKind = null) }
+        commit(n)
+    }
+
+    /** Live change while a slider moves; [commitCurrent] saves it when the finger lifts. */
+    fun updateSplit(change: (SplitLayout) -> SplitLayout) = _ui.update {
+        it.copy(timeline = it.timeline.copy(split = SplitMath.normalize(it.timeline.copy(split = change(it.timeline.split))).split))
+    }
+
+    /** Adds match clips to the lower track, one after the other from the playhead. */
+    fun addLowerClips(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val clips = uris.mapNotNull { repository.probeClip(it) }.filter { !it.isImage }
+            if (clips.isEmpty()) {
+                _ui.update { it.copy(busy = false, message = EditorMessage.IMPORT_FAILED) }
+                return@launch
+            }
+            val ui = _ui.value
+            var t = ui.timeline
+            var at = ui.positionMs
+            for (c in clips) {
+                t = SplitMath.add(t, c, at)
+                at += c.outputMs
+            }
+            _ui.update { it.copy(busy = false, selectedLowerId = clips.first().id) }
+            commit(t)
+            clips.forEach { loadFilmstrip(it) }
+        }
+    }
+
+    fun selectLower(id: String?) = _ui.update { it.copy(selectedLowerId = id) }
+
+    /** Moves the picked lower clip so it starts at the playhead. */
+    fun moveLowerToPlayhead() {
+        val ui = _ui.value
+        val i = ui.timeline.lower.indexOfFirst { it.clip.id == ui.selectedLowerId }
+        if (i < 0) return
+        commit(SplitMath.move(ui.timeline, i, ui.positionMs))
+    }
+
+    fun removeLower() {
+        val ui = _ui.value
+        val i = ui.timeline.lower.indexOfFirst { it.clip.id == ui.selectedLowerId }
+        if (i < 0) return
+        _ui.update { it.copy(selectedLowerId = null) }
+        commit(SplitMath.remove(ui.timeline, i))
+    }
+
+    /** Live trim of the picked lower clip (source times); [commitCurrent] saves it. */
+    fun trimLower(startMs: Long, endMs: Long) = _ui.update { ui ->
+        val lower = ui.timeline.lower.map { l ->
+            if (l.clip.id != ui.selectedLowerId) l else {
+                val d = l.clip.durationMs
+                val s = startMs.coerceIn(0L, (d - MIN_LOWER_MS).coerceAtLeast(0L))
+                l.copy(clip = l.clip.copy(trimStartMs = s, trimEndMs = endMs.coerceIn(s + MIN_LOWER_MS, d)))
+            }
+        }
+        ui.copy(timeline = ui.timeline.copy(lower = lower))
+    }
+
+    // ---------- drawings ----------
+
+    fun setDrawKind(kind: com.reelspro.core.DrawKind?) = _ui.update { it.copy(drawKind = kind) }
+
+    /** Adds a shape from a drag on the picture (points 0..1 of the drawing area), from the playhead. */
+    fun addDrawing(x1: Float, y1: Float, x2: Float, y2: Float) {
+        val ui = _ui.value
+        val kind = ui.drawKind ?: return
+        if (kotlin.math.hypot(x2 - x1, y2 - y1) < 0.02f) return
+        val start = ui.positionMs
+        val end = (start + DRAWING_MS).coerceAtMost(ui.durationMs)
+        if (end - start < SplitMath.MIN_PIECE_MS) return
+        val d = com.reelspro.core.Drawing(
+            ProjectRepository.newId(), kind.id,
+            x1.coerceIn(0f, 1f), y1.coerceIn(0f, 1f), x2.coerceIn(0f, 1f), y2.coerceIn(0f, 1f),
+            start, end, color = ui.selectedDrawing?.color ?: com.reelspro.core.Drawing.YELLOW,
+        )
+        _ui.update { it.copy(selectedDrawingId = d.id) }
+        commit(ui.timeline.copy(drawings = ui.timeline.drawings + d))
+    }
+
+    fun selectDrawing(id: String?) = _ui.update { it.copy(selectedDrawingId = id) }
+
+    fun updateDrawing(change: (com.reelspro.core.Drawing) -> com.reelspro.core.Drawing) {
+        val ui = _ui.value
+        val id = ui.selectedDrawingId ?: return
+        commit(SplitMath.normalize(ui.timeline.copy(drawings = ui.timeline.drawings.map { if (it.id == id) change(it) else it })))
+    }
+
+    fun removeDrawing() {
+        val ui = _ui.value
+        val id = ui.selectedDrawingId ?: return
+        _ui.update { it.copy(selectedDrawingId = null) }
+        commit(ui.timeline.copy(drawings = ui.timeline.drawings.filterNot { it.id == id }))
+    }
+
     // ---------- history ----------
 
     fun undo() {
@@ -1237,6 +1365,7 @@ class EditorViewModel(
         recorder?.let { r -> runCatching { r.stop() }; r.release() }
         recorder = null
         audioPreview.release()
+        lowerPreview.release()
         exporter.release()
         ticker?.cancel()
         player.release()
@@ -1244,6 +1373,10 @@ class EditorViewModel(
     }
 
     companion object {
+        private const val MIN_LOWER_MS = 300L
+        /** How long a new drawing stays on screen (it can be changed after). */
+        const val DRAWING_MS = 3_000L
+
         fun factory(projectId: Long): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as ReelsApp

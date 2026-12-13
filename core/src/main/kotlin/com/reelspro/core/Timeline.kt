@@ -125,6 +125,11 @@ data class Timeline(
     val pan: Float = 0.5f,
     /** Music and voice-over, mixed over the clips' own sound. */
     val audios: List<AudioItem> = emptyList(),
+    /** Split screen: the main clips on top, [lower] clips (e.g. match footage) under them. */
+    val split: SplitLayout = SplitLayout(),
+    val lower: List<LowerClip> = emptyList(),
+    val drawings: List<Drawing> = emptyList(),
+    /** Arrows and circles drawn over the lower half (or the whole frame without split). */
 ) {
     val aspect: AspectPreset get() = AspectPreset.fromId(aspectId)
     val mode: FrameMode get() = FrameMode.fromId(modeId)
@@ -429,7 +434,11 @@ object TimelineOps {
             .filterNot { x -> gone.any { x.startMs >= it.startMs && x.endMs <= it.endMs } }
             .map { it.copy(startMs = SilenceMath.remap(it.startMs, gone), endMs = SilenceMath.remap(it.endMs, gone)) }
         val audios = t.audios.map { it.copy(startMs = SilenceMath.remap(it.startMs, gone)) }
-        val out = normalize(t.copy(clips = clips, texts = texts, audios = audios))
+        val lower = t.lower.map { it.copy(atMs = SilenceMath.remap(it.atMs, gone)) }
+        val drawings = t.drawings
+            .filterNot { d -> gone.any { d.startMs >= it.startMs && d.endMs <= it.endMs } }
+            .map { it.copy(startMs = SilenceMath.remap(it.startMs, gone), endMs = SilenceMath.remap(it.endMs, gone)) }
+        val out = normalize(t.copy(clips = clips, texts = texts, audios = audios, lower = lower, drawings = drawings))
         return SilenceResult(out, gone.sumOf { it.lengthMs }, pieces)
     }
 
@@ -489,7 +498,7 @@ object TimelineOps {
                 fadeMs = a.fadeMs.coerceIn(0L, AudioItem.MAX_FADE_MS),
             )
         }
-        return t.copy(texts = texts, audios = audios)
+        return SplitMath.normalize(t.copy(texts = texts, audios = audios))
     }
 
     private fun Timeline.withClip(index: Int, clip: Clip): Timeline =

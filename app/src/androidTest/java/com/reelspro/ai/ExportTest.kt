@@ -36,6 +36,9 @@ import com.reelspro.core.LogoCorner
 import com.reelspro.core.LogoItem
 import com.reelspro.core.OverlayMath
 import com.reelspro.core.TextItem
+import com.reelspro.core.SplitMath
+import com.reelspro.core.Drawing
+import com.reelspro.core.DrawKind
 import com.reelspro.core.Timeline
 import com.reelspro.core.VideoCodec
 import kotlinx.coroutines.MainScope
@@ -510,5 +513,55 @@ class ExportTest {
         val out = export(t, "export-test-template.mp4")
         val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
         assertTrue("template length $duration vs ${t.totalMs}", abs(duration - t.totalMs) <= 300)
+    }
+
+    @Test
+    fun splitScreenPutsTheMatchUnderTheTalkWithDrawings() {
+        val green = asset("green.mp4")
+        val blue = asset("blue.mp4")
+        val talk = Clip("talk", Uri.fromFile(green).toString(), 3000, 640, 360)
+        val match = Clip("match", Uri.fromFile(blue).toString(), 2000, 360, 640)
+        var timeline = Timeline(clips = listOf(talk), aspectId = "9:16", modeId = "crop")
+        timeline = SplitMath.add(timeline, match, 500)
+        timeline = timeline.copy(
+            texts = listOf(
+                TextItem(
+                    id = "t", text = "██", startMs = 500, endMs = 1500,
+                    x = 0.5f, y = 0.1f, size = 0.08f, color = Color.YELLOW, background = Color.YELLOW, bold = true,
+                )
+            ),
+            drawings = listOf(Drawing("d", DrawKind.LINE.id, 0.05f, 0.5f, 0.95f, 0.5f, 1500, 2500, color = Color.RED)),
+        )
+        assertTrue(timeline.split.enabled)
+        val out = export(timeline, "export-test-split.mp4")
+        val duration = meta(out, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration ms, expected about 3000", abs(duration - 3000) <= 200)
+        assertTrue("output has an audio track", hasAudioTrack(out))
+        val f = frame(out, 1000)
+        assertTrue("portrait output, got ${f.width}x${f.height}", f.height > f.width)
+
+        // Talking clip on top for the whole video, match clip below only from 0.5 s to 2.5 s.
+        assertColor(Color.rgb(0, 192, 0), pixel(out, 1000, 0.5f, 0.3f), "talk on top at 1.0 s")
+        assertColor(Color.rgb(0, 0, 224), pixel(out, 1000, 0.5f, 0.85f), "match below at 1.0 s")
+        assertColor(Color.BLACK, pixel(out, 200, 0.5f, 0.85f), "nothing below at 0.2 s")
+        assertColor(Color.rgb(0, 192, 0), pixel(out, 200, 0.5f, 0.3f), "talk on top at 0.2 s")
+        assertColor(Color.BLACK, pixel(out, 2800, 0.5f, 0.85f), "nothing below at 2.8 s")
+        // The text goes over the joined picture, at its own time.
+        assertColor(Color.YELLOW, pixel(out, 1000, 0.5f, 0.1f), "text at 1.0 s")
+        assertColor(Color.rgb(0, 192, 0), pixel(out, 2000, 0.5f, 0.1f), "no text at 2.0 s")
+
+        // The line is drawn across the middle of the lower half from 1.5 s to 2.5 s.
+        fun redNearLine(atMs: Long): Int {
+            val b = frame(out, atMs)
+            val y = (0.75f * (b.height - 1)).toInt()
+            val x = b.width / 2
+            return (y - 6..y + 6).map { b.getPixel(x, it.coerceIn(0, b.height - 1)) }
+                .count { Color.red(it) > 160 && Color.blue(it) < 110 }
+        }
+        val lineOn = redNearLine(2000)
+        val lineOff = redNearLine(1000)
+        Log.i(TAG, "red rows near the line: on $lineOn, off $lineOff")
+        assertTrue("line shows at 2.0 s ($lineOn red rows)", lineOn >= 2)
+        assertEquals("no line at 1.0 s", 0, lineOff)
     }
 }

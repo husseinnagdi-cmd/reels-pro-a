@@ -9,6 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.effect.VideoCompositorSettings
+import androidx.media3.common.util.Size
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
@@ -39,6 +41,7 @@ import com.reelspro.core.ColorMath
 import com.reelspro.core.FrameMath
 import com.reelspro.core.FrameMode
 import com.reelspro.core.OverlayMath
+import com.reelspro.core.SplitMath
 import com.reelspro.core.Timeline
 import com.reelspro.core.VideoSize
 import java.io.File
@@ -64,8 +67,10 @@ object CompositionBuilder {
             OverlayRenderer.loadLogo(logo.path, w.toInt(), h.toInt())
         }
 
+        if (timeline.split.enabled) return buildSplit(context, timeline, out, color, logoBitmap)
+        val frame = ItemFrame(out, timeline.ratio, timeline.mode, timeline.pan)
         val items = timeline.clips.mapIndexed { index, clip ->
-            editedItem(timeline, index, clip, out, color, logoBitmap)
+            editedItem(timeline, index, clip, frame, color, logoBitmap)
         }
         val total = timeline.totalMs
         // Music and voice-over: one audio-only sequence each, mixed with the clips' sound.
@@ -73,86 +78,70 @@ object CompositionBuilder {
 
         // Clips without sound get silence so the whole video keeps one continuous audio track.
         // HDR phone recordings are tone-mapped to SDR so the MP4 plays correctly everywhere.
+        val drawings = drawingOverlays(timeline, out, 0)
         return Composition.Builder(listOf(EditedMediaItemSequence(items)) + audioSequences)
             .experimentalSetForceAudioTrack(true)
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .apply { if (drawings.isNotEmpty()) setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.copyOf(drawings))))) }
             .build()
     }
 
-    private fun editedItem(
-        timeline: Timeline,
-        index: Int,
-        clip: Clip,
-        out: VideoSize,
-        color: ColorTransform?,
-        logoBitmap: Bitmap?,
-    ): EditedMediaItem {
-        val video = mutableListOf<Effect>()
-        val audio = mutableListOf<AudioProcessor>()
-        // Voice clean-up works on the original sound, before any speed change.
-        if (clip.enhanceVoice && !clip.isImage) audio += VoiceProcessor()
-        val static = EffectMath.isStatic(timeline, index)
-
-        if (clip.speed != 1f && !clip.isImage) {
-            video += SpeedChangeEffect(clip.speed)
-            audio += SpeedChangingAudioProcessor(ConstantSpeed(clip.speed))
-        }
-        if (static) {
-            if (clip.volume != 1f) {
-                audio += ChannelMixingAudioProcessor().apply {
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(clip.volume))
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(clip.volume))
-                }
-            }
-        } else {
-            // Transitions fade the sound together with the picture.
-            audio += GainProcessor { localMs -> clip.volume * EffectMath.clipFx(timeline, index, localMs).gain }
-        }
-        if (clip.rotation != 0) {
-            // Media3 turns counter-clockwise; the app's rotation is clockwise.
-            video += ScaleAndRotateTransformation.Builder().setRotationDegrees((360 - clip.rotation).toFloat()).build()
+    /** Tactics drawings over the whole video, on the area from [areaTop] px down. */
+    private fun drawingOverlays(timeline: Timeline, out: VideoSize, areaTop: Int): List<TextureOverlay> =
+        timeline.drawings.map { d ->
+            val (bitmap, center) = OverlayRenderer.renderDrawing(d, out.width, out.height, areaTop)
+            val (ax, ay) = OverlayMath.toNdc(center.first, center.second)
+            TimedOverlay(bitmap, ax, ay, 1f, d.startMs * 1000, d.endMs * 1000)
         }
 
-        val ratio = timeline.ratio
-        if (timeline.mode == FrameMode.CROP) {
-            val region = FrameMath.cropRegion(clip.source, ratio, timeline.pan)
-            if (!region.isFull && clip.follow.isNotEmpty()) {
-                // Smart reframe: move the picture so the window's center lands in the middle,
-                // then cut a centered window of the same size.
-                val horizontal = region.width < 1f
-                val w = if (horizontal) region.width else region.height
-                video += FollowTransform(horizontal) { localMs ->
-                    val pan = clip.panAt(clip.trimStartMs + (localMs * clip.speed).toLong(), timeline.pan)
-                    (1f - w) * pan + w / 2f
-                }
-                video += if (horizontal) Crop(-w, w, -1f, 1f) else Crop(-1f, 1f, -w, w)
-            } else if (!region.isFull) {
-                val ndc = FrameMath.toNdc(region)
-                video += Crop(ndc.left, ndc.right, ndc.bottom, ndc.top)
-            }
-        }
-        video += Presentation.createForWidthAndHeight(
-            out.width,
-            out.height,
-            if (timeline.mode == FrameMode.CROP) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            else Presentation.LAYOUT_SCALE_TO_FIT,
-        )
-        if (static) {
-            if (clip.zoom > 1f) video += ZoomTransform { clip.zoom }
-            if (color != null) {
-                val m = color.toGlMatrix4()
-                video += RgbMatrix { _, _ -> m }
-            }
-        } else {
-            video += ZoomTransform { localMs -> EffectMath.clipFx(timeline, index, localMs).scale }
-            video += FxColor(color) { localMs -> EffectMath.clipFx(timeline, index, localMs) }
-        }
+    /** How one item is framed: its own output size and crop, and whether texts and transitions go on it. */
+    private data class ItemFrame(
+        val out: VideoSize,
+        val ratio: Float,
+        val mode: FrameMode,
+        val pan: Float,
+        val zoom: Float = 1f,
+        val overlays: Boolean = true,
+        val fx: Boolean = true,
+        val volume: Float = 1f,
+    )
 
+    /**
+     * Split screen: the main clips fill the top part, the lower track (with black where it has
+     * nothing) fills the bottom part; texts, logo and drawings go over the joined picture.
+     */
+    private fun buildSplit(context: Context, timeline: Timeline, out: VideoSize, color: ColorTransform?, logoBitmap: Bitmap?): Composition {
+        val sp = timeline.split
+        val topH = SplitMath.topHeight(out.height, sp.divider)
+        val top = VideoSize(out.width, topH)
+        val bottom = VideoSize(out.width, out.height - topH)
+        val topFrame = ItemFrame(top, top.width.toFloat() / top.height, FrameMode.CROP, sp.topPan, sp.topZoom, overlays = false)
+        val bottomFrame = ItemFrame(bottom, bottom.width.toFloat() / bottom.height, FrameMode.CROP, sp.bottomPan, sp.bottomZoom,
+            overlays = false, fx = false, volume = sp.lowerVolume)
+        val upper = timeline.clips.mapIndexed { i, c -> editedItem(timeline, i, c, topFrame, color, null) }
+        val black = blackImage(context)
+        val lower = SplitMath.segments(timeline.lower, timeline.totalMs).map { seg ->
+            if (seg.isGap) {
+                val mi = MediaItem.Builder().setUri(Uri.fromFile(black)).setMimeType(MimeTypes.IMAGE_PNG)
+                    .setImageDurationMs(seg.lengthMs).build()
+                @Suppress("DEPRECATION")
+                EditedMediaItem.Builder(mi).setDurationUs(seg.lengthMs * 1000).setFrameRate(IMAGE_FPS)
+                    .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(bottom.width, bottom.height,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))))
+                    .build()
+            } else {
+                val l = timeline.lower[seg.index].clip
+                // A clip pushed later by the one before is cut to fit its place.
+                val c = l.copy(trimEndMs = minOf(l.trimEndMs, l.trimStartMs + (seg.lengthMs * l.speed).toLong()))
+                editedItem(timeline, -1, c, bottomFrame, color, null)
+            }
+        }
+        // Over the whole frame, after the two parts are joined.
         val overlays = mutableListOf<TextureOverlay>()
-        timeline.textWindowsForClip(index).forEach { window ->
-            val bitmap = OverlayRenderer.renderText(window.item, out.width, out.height)
-            val (ax, ay) = OverlayMath.toNdc(window.item.x, window.item.y)
-            overlays += TimedOverlay(bitmap, ax, ay, 1f, window.startMs * 1000, window.endMs * 1000)
+        timeline.texts.forEach { item ->
+            val bitmap = OverlayRenderer.renderText(item, out.width, out.height)
+            val (ax, ay) = OverlayMath.toNdc(item.x, item.y)
+            overlays += TimedOverlay(bitmap, ax, ay, 1f, item.startMs * 1000, item.endMs * 1000)
         }
         val logo = timeline.logo
         if (logo != null && logoBitmap != null) {
@@ -160,33 +149,33 @@ object CompositionBuilder {
             val (ax, ay) = OverlayMath.toNdc(cx, cy)
             overlays += TimedOverlay(logoBitmap, ax, ay, logo.opacity.coerceIn(0f, 1f), 0L, Long.MAX_VALUE)
         }
-        if (overlays.isNotEmpty()) video += OverlayEffect(ImmutableList.copyOf(overlays))
+        overlays += drawingOverlays(timeline, out, topH)
+        val effects = if (overlays.isEmpty()) Effects.EMPTY else Effects(emptyList(), listOf(OverlayEffect(ImmutableList.copyOf(overlays))))
+        val audioSequences = timeline.audios.mapNotNull { audioSequence(context, it, timeline.totalMs) }
+        return Composition.Builder(listOf(EditedMediaItemSequence(upper), EditedMediaItemSequence(lower)) + audioSequences)
+            .experimentalSetForceAudioTrack(true)
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .setVideoCompositorSettings(SplitCompositorSettings(out))
+            .setEffects(effects)
+            .build()
+    }
 
-        if (clip.isImage) {
-            val imageItem = MediaItem.Builder()
-                .setUri(Uri.parse(clip.uri))
-                .setMimeType(clip.mimeType ?: MimeTypes.IMAGE_JPEG)
-                .setImageDurationMs(clip.outputMs)
-                .build()
-            @Suppress("DEPRECATION")
-            return EditedMediaItem.Builder(imageItem)
-                .setDurationUs(clip.outputMs * 1000)
-                .setFrameRate(IMAGE_FPS)
-                .setEffects(Effects(emptyList(), video))
-                .build()
+    /** Input 0 (the main clips) at the top edge, the lower track at the bottom edge. */
+    private class SplitCompositorSettings(private val out: VideoSize) : VideoCompositorSettings {
+        private val top = OverlaySettings.Builder().setOverlayFrameAnchor(0f, 1f).setBackgroundFrameAnchor(0f, 1f).build()
+        private val bottom = OverlaySettings.Builder().setOverlayFrameAnchor(0f, -1f).setBackgroundFrameAnchor(0f, -1f).build()
+        override fun getOutputSize(inputSizes: List<Size>): Size = Size(out.width, out.height)
+        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings = if (inputId == 0) top else bottom
+    }
+
+    /** A small black PNG for the parts of the lower track that have no clip. */
+    private fun blackImage(context: Context): File {
+        val f = File(context.cacheDir, "black-16.png")
+        if (!f.exists() || f.length() == 0L) {
+            val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+            FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        val mediaItem = MediaItem.Builder()
-            .setUri(Uri.parse(clip.uri))
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(clip.trimStartMs)
-                    .setEndPositionMs(clip.trimEndMs)
-                    .build()
-            )
-            .build()
-        return EditedMediaItem.Builder(mediaItem)
-            .setEffects(Effects(audio, video))
-            .build()
+        return f
     }
 
     private const val IMAGE_FPS = 30

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -83,7 +84,7 @@ import com.reelspro.ai.ui.common.shareVideo
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.Formatting
 
-enum class EditorTool { CLIP, TEXT, AUDIO, LOGO, COLOR, CANVAS, ASSIST }
+enum class EditorTool { CLIP, SPLIT, TEXT, AUDIO, LOGO, COLOR, CANVAS, ASSIST }
 
 /** Home-screen shortcuts that open the editor on one tool. */
 const val START_SILENCE = "silence"
@@ -92,6 +93,7 @@ const val START_TEXT = "text"
 const val START_EFFECTS = "effects"
 const val START_COLOR = "color"
 const val START_CAPTIONS = "captions"
+const val START_SPLIT = "split"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +116,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                 START_EFFECTS -> tool = EditorTool.CLIP
                 START_COLOR -> tool = EditorTool.COLOR
                 START_CAPTIONS -> tool = EditorTool.TEXT
+                START_SPLIT -> { tool = EditorTool.SPLIT; vm.setSplit(true) }
             }
         }
     }
@@ -122,6 +125,9 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
     // System photo picker: no storage permission, only the chosen files are shared with the app.
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.addClips(uris)
+    }
+    val lowerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        vm.addLowerClips(uris)
     }
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setLogoImage(uri)
@@ -277,6 +283,10 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     },
                     onRecord = onRecord,
                     onCaptions = onCaptions,
+                    onPickLower = {
+                        vm.pause()
+                        lowerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
                 )
             }
             if (ui.busy || ui.silenceBusy || ui.captionsBusy || ui.followBusy) {
@@ -338,6 +348,7 @@ private fun EditorContent(
     onPickMusic: () -> Unit,
     onRecord: () -> Unit,
     onCaptions: () -> Unit,
+    onPickLower: () -> Unit,
 ) {
     val previewImage by vm.previewImage.collectAsStateWithLifecycle()
     val preview: @Composable (Modifier) -> Unit = { m ->
@@ -357,6 +368,11 @@ private fun EditorContent(
             onMoveText = vm::moveTextLive,
             onMoveTextEnd = vm::commitTextMove,
             modifier = m,
+            lowerPlayer = vm.lowerPlayer,
+            lowerClip = ui.lowerClip,
+            drawKind = ui.drawKind,
+            selectedDrawingId = ui.selectedDrawingId,
+            onDraw = vm::addDrawing,
         )
     }
     val strip: @Composable () -> Unit = {
@@ -374,6 +390,10 @@ private fun EditorContent(
             onSelectAudio = { vm.selectAudio(it); onTool(EditorTool.AUDIO) },
             onAddClip = onAddClip,
             marks = timelineMarks(ui),
+            selectedLowerId = ui.selectedLowerId,
+            onSelectLower = { id -> vm.selectLower(id); onTool(EditorTool.SPLIT) },
+            selectedDrawingId = ui.selectedDrawingId,
+            onSelectDrawing = { id -> vm.selectDrawing(id); onTool(EditorTool.SPLIT) },
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
@@ -394,7 +414,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
                     }
                 }
             }
@@ -411,7 +431,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
                     }
                 }
             }
@@ -465,6 +485,7 @@ private fun ToolsPanel(
     onPickMusic: () -> Unit,
     onRecord: () -> Unit,
     onCaptions: () -> Unit,
+    onPickLower: () -> Unit,
 ) {
     Row(
         Modifier
@@ -473,6 +494,7 @@ private fun ToolsPanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP) { onTool(EditorTool.CLIP) }
+        ToolTab(Icons.Filled.ViewAgenda, stringResource(R.string.tool_split), tool == EditorTool.SPLIT) { onTool(EditorTool.SPLIT) }
         ToolTab(Icons.Filled.TextFields, stringResource(R.string.tool_text), tool == EditorTool.TEXT) { onTool(EditorTool.TEXT) }
         ToolTab(Icons.Filled.MusicNote, stringResource(R.string.tool_audio), tool == EditorTool.AUDIO) { onTool(EditorTool.AUDIO) }
         ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
@@ -486,6 +508,7 @@ private fun ToolsPanel(
     }
     when (tool) {
         EditorTool.CLIP -> ClipPanel(vm, ui)
+        EditorTool.SPLIT -> SplitPanel(vm, ui, onPickLower)
         EditorTool.TEXT -> TextPanel(vm, ui, onCaptions)
         EditorTool.AUDIO -> AudioPanel(vm, ui, onPickMusic, onRecord)
         EditorTool.LOGO -> LogoPanel(vm, ui, onPickLogo)
