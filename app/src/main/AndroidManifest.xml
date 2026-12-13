@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only for recording a voice-over, asked the first time the user taps Record. -->
+    <!-- For recording a voice-over, and because the phone's speech recognition (auto captions) requires it.
+         Asked the first time the user taps Record or Auto captions. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
 
     <!-- No storage, camera or network permissions: videos are picked with the system
          photo picker and exports are written to the gallery through MediaStore. -->
+
+    <!-- Lets the app find the phone's speech recognition service for auto captions. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".ReelsApp"

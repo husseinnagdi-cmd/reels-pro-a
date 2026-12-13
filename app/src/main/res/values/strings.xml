@@ -269,4 +269,32 @@
     <string name="msg_range_deleted">Deleted %1$s</string>
     <string name="msg_range_short">The picked part is too short.</string>
     <string name="msg_range_all">That would delete the whole video.</string>
+
+    <!-- Auto captions -->
+    <string name="feature_captions_desc">Words you say become timed captions</string>
+    <string name="captions_title">Auto captions</string>
+    <string name="captions_language">Spoken language</string>
+    <string name="captions_lang_eg">Egyptian Arabic</string>
+    <string name="captions_lang_ar">Arabic</string>
+    <string name="captions_lang_en">English</string>
+    <string name="captions_style">Look</string>
+    <string name="captions_style_box">Dark box</string>
+    <string name="captions_style_yellow">Yellow</string>
+    <string name="captions_style_plain">Plain</string>
+    <string name="captions_make">Make captions</string>
+    <string name="captions_redo">Make them again</string>
+    <string name="captions_clear">Remove captions</string>
+    <string name="captions_working">Listening to the words… %1$d%%</string>
+    <string name="captions_hint">Uses your phone\'s own speech recognition (Android 13 or newer). Each caption can be edited or moved like any text. Undo removes them.</string>
+    <string name="captions_online_title">Use online speech recognition?</string>
+    <string name="captions_online_text">Your phone has no offline speech recognition for this language. Its speech service can do it, but it may send the video\'s sound to its maker (usually Google) to turn it into text. Nothing else is sent.</string>
+    <string name="captions_online_yes">Allow this time</string>
+    <string name="msg_captions_done">Added %1$d captions</string>
+    <string name="msg_captions_none">No words were recognised. Check the language.</string>
+    <string name="msg_captions_old">Auto captions need Android 13 or newer.</string>
+    <string name="msg_captions_unavailable">This phone has no speech recognition service. Installing or updating the Google app adds one.</string>
+    <string name="msg_captions_model">The phone is downloading its speech pack for this language. Try again in a few minutes.</string>
+    <string name="msg_captions_failed">Speech recognition stopped with an error. Try again.</string>
+    <string name="msg_captions_busy">Speech recognition is busy. Try again in a moment.</string>
+    <string name="msg_captions_mic">Speech recognition needs the microphone permission, even though nothing is recorded.</string>
 </resources>

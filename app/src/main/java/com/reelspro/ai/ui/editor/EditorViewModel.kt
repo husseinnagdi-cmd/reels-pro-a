@@ -51,6 +51,10 @@ import com.reelspro.core.SilenceLevel
 import com.reelspro.core.SilenceMath
 import com.reelspro.core.SilenceSettings
 import com.reelspro.core.FoundCut
+import com.reelspro.core.CaptionStyle
+import com.reelspro.ai.media.CaptionMaker
+import com.reelspro.ai.media.SpeechException
+import com.reelspro.ai.media.SpeechSupport
 import com.reelspro.core.TextItem
 import com.reelspro.core.Timeline
 import com.reelspro.core.TimelineOps
@@ -83,7 +87,8 @@ data class ExportSettings(
 data class Filmstrip(val timesMs: List<Long>, val frames: List<ImageBitmap>)
 
 /** Short messages shown at the bottom of the editor. */
-enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND, RANGE_DELETED, RANGE_TOO_SHORT, RANGE_ALL }
+enum class EditorMessage { SPLIT_TOO_CLOSE, LAST_CLIP, IMPORT_FAILED, LOGO_FAILED, MUSIC_FAILED, MIC_FAILED, MIC_DENIED, RECORD_TOO_SHORT, SILENCE_REMOVED, NO_SILENCE, NO_SOUND, RANGE_DELETED, RANGE_TOO_SHORT, RANGE_ALL,
+    CAPTIONS_DONE, CAPTIONS_NONE, CAPTIONS_OLD_ANDROID, CAPTIONS_UNAVAILABLE, CAPTIONS_MODEL, CAPTIONS_FAILED, CAPTIONS_BUSY, CAPTIONS_MIC }
 
 /** Pauses found in the sound. [removed] holds the indices of [cuts] that will be taken out. */
 data class SilenceReview(
@@ -130,6 +135,13 @@ data class EditorUiState(
     /** Part of the timeline picked to delete: its start and end (either may be unset). */
     val rangeStartMs: Long? = null,
     val rangeEndMs: Long? = null,
+    /** Language for auto captions, as a BCP 47 tag. */
+    val captionLanguage: String = "ar-EG",
+    val captionStyle: CaptionStyle = CaptionStyle.BOX,
+    val captionsBusy: Boolean = false,
+    val captionsProgress: Float = 0f,
+    /** Waiting for the user to allow the phone's online speech service. */
+    val captionsAskOnline: Boolean = false,
     val exportSettings: ExportSettings = ExportSettings(),
     val h265Supported: Boolean = false,
 ) {
@@ -596,6 +608,92 @@ class EditorViewModel(
                 }
                 review == null -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SOUND) }
                 else -> _ui.update { it.copy(silenceBusy = false, message = EditorMessage.NO_SILENCE) }
+            }
+        }
+    }
+
+    // ---------- auto captions ----------
+
+    /** The user allowed the phone's online speech service for this session. */
+    private var onlineSpeechAllowed = false
+
+    fun setCaptionLanguage(tag: String) = _ui.update { it.copy(captionLanguage = tag) }
+
+    fun setCaptionStyle(style: CaptionStyle) {
+        _ui.update { it.copy(captionStyle = style) }
+        val t = _ui.value.timeline
+        if (t.texts.any { it.caption }) commit(TimelineOps.setCaptionStyle(t, style))
+    }
+
+    fun clearCaptions() = commit(TimelineOps.clearCaptions(_ui.value.timeline))
+
+    fun dismissOnlineSpeech() = _ui.update { it.copy(captionsAskOnline = false) }
+
+    fun allowOnlineSpeech() {
+        onlineSpeechAllowed = true
+        _ui.update { it.copy(captionsAskOnline = false) }
+        makeCaptions()
+    }
+
+    /**
+     * Hears the words in every clip and puts them on the video as timed captions (one undo).
+     * Uses the phone's offline speech recognition when it has one; otherwise asks before using
+     * the phone's online speech service.
+     */
+    fun makeCaptions() {
+        val start = _ui.value
+        if (start.captionsBusy || start.timeline.clips.isEmpty()) return
+        if (!SpeechSupport.supported()) {
+            _ui.update { it.copy(message = EditorMessage.CAPTIONS_OLD_ANDROID) }
+            return
+        }
+        val onDevice = SpeechSupport.onDeviceAvailable(app)
+        if (!onDevice) {
+            if (!SpeechSupport.serviceAvailable(app)) {
+                _ui.update { it.copy(message = EditorMessage.CAPTIONS_UNAVAILABLE) }
+                return
+            }
+            if (!onlineSpeechAllowed) {
+                _ui.update { it.copy(captionsAskOnline = true) }
+                return
+            }
+        }
+        val engine = SpeechSupport.engine(app, onDevice) ?: return
+        player.pause()
+        _ui.update { it.copy(captionsBusy = true, captionsProgress = 0f) }
+        viewModelScope.launch {
+            val t = start.timeline
+            val result = try {
+                CaptionMaker.make(app, t, engine, start.captionLanguage) { p -> _ui.update { it.copy(captionsProgress = p) } }
+            } catch (e: SpeechException) {
+                android.util.Log.w("Captions", "speech failed: ${e.reason} ${e.message}")
+                val msg = when (e.reason) {
+                    SpeechException.Reason.LANGUAGE_MISSING -> {
+                        SpeechSupport.requestModel(app, start.captionLanguage)
+                        EditorMessage.CAPTIONS_MODEL
+                    }
+                    SpeechException.Reason.BUSY -> EditorMessage.CAPTIONS_BUSY
+                    SpeechException.Reason.NOT_AVAILABLE -> EditorMessage.CAPTIONS_MIC
+                    SpeechException.Reason.FAILED -> EditorMessage.CAPTIONS_FAILED
+                }
+                // Offline speech for this language may be missing: the online service can still do it.
+                val askOnline = onDevice && e.reason == SpeechException.Reason.LANGUAGE_MISSING &&
+                    SpeechSupport.serviceAvailable(app) && !onlineSpeechAllowed
+                _ui.update { it.copy(captionsBusy = false, message = msg, captionsAskOnline = askOnline) }
+                return@launch
+            } catch (e: Exception) {
+                android.util.Log.w("Captions", "captions failed", e)
+                _ui.update { it.copy(captionsBusy = false, message = EditorMessage.CAPTIONS_FAILED) }
+                return@launch
+            }
+            when {
+                result == null -> _ui.update { it.copy(captionsBusy = false, message = EditorMessage.NO_SOUND) }
+                result.lines.isEmpty() -> _ui.update { it.copy(captionsBusy = false, message = EditorMessage.CAPTIONS_NONE) }
+                else -> {
+                    // The timeline may have changed meanwhile only through undo; captions go on the one they were made for.
+                    commit(TimelineOps.setCaptions(t, result.lines, _ui.value.captionStyle, ProjectRepository::newId))
+                    _ui.update { it.copy(captionsBusy = false, message = EditorMessage.CAPTIONS_DONE, messageArg = result.lines.size.toLong()) }
+                }
             }
         }
     }

@@ -242,3 +242,55 @@ fun SilenceReviewPanel(vm: EditorViewModel, ui: EditorUiState) {
         Hint(stringResource(R.string.review_hint))
     }
 }
+
+/** Auto captions: language, look, make or remove. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CaptionsSection(vm: EditorViewModel, ui: EditorUiState, onCaptions: () -> Unit) {
+    val has = ui.timeline.texts.any { it.caption }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(RpColors.Purple.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.captions_title), style = MaterialTheme.typography.titleSmall, color = RpColors.Electric)
+        Label(stringResource(R.string.captions_language))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "ar-EG" to R.string.captions_lang_eg,
+                "ar-SA" to R.string.captions_lang_ar,
+                "en-US" to R.string.captions_lang_en,
+            ).forEach { (tag, label) ->
+                FilterChip(selected = ui.captionLanguage == tag, onClick = { vm.setCaptionLanguage(tag) }, label = { Text(stringResource(label)) })
+            }
+        }
+        Label(stringResource(R.string.captions_style))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.reelspro.core.CaptionStyle.entries.forEach { st ->
+                FilterChip(
+                    selected = ui.captionStyle == st,
+                    onClick = { vm.setCaptionStyle(st) },
+                    label = {
+                        Text(stringResource(when (st) {
+                            com.reelspro.core.CaptionStyle.BOX -> R.string.captions_style_box
+                            com.reelspro.core.CaptionStyle.YELLOW -> R.string.captions_style_yellow
+                            com.reelspro.core.CaptionStyle.PLAIN -> R.string.captions_style_plain
+                        }))
+                    },
+                )
+            }
+        }
+        if (ui.captionsBusy) {
+            Text(stringResource(R.string.captions_working, (ui.captionsProgress * 100).roundToInt()))
+            androidx.compose.material3.LinearProgressIndicator(progress = { ui.captionsProgress }, modifier = Modifier.fillMaxWidth())
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onCaptions) { Text(stringResource(if (has) R.string.captions_redo else R.string.captions_make)) }
+                if (has) TextButton(onClick = vm::clearCaptions) { Text(stringResource(R.string.captions_clear)) }
+            }
+        }
+        Hint(stringResource(R.string.captions_hint))
+    }
+}

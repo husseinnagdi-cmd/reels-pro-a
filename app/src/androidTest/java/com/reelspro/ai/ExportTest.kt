@@ -15,6 +15,9 @@ import com.reelspro.ai.media.CompositionBuilder
 import com.reelspro.ai.media.VideoExporter
 import com.reelspro.ai.media.AudioLevels
 import com.reelspro.ai.media.HighlightAnalyzer
+import com.reelspro.ai.media.AudioDecoder
+import com.reelspro.ai.media.CaptionMaker
+import com.reelspro.ai.media.SpeechEngine
 import com.reelspro.core.HighlightMath
 import com.reelspro.core.HighlightMode
 import com.reelspro.core.AudioItem
@@ -419,6 +422,37 @@ class ExportTest {
         assertTrue("duration $duration ms, expected about $expected", abs(duration - expected) <= 200)
         // Green video right after the deleted part.
         assertColor(Color.rgb(0, 192, 0), pixel(out, from + 300, 0.5f, 0.5f), "after the deleted part")
+    }
+
+    @Test
+    fun captionsAreTimedToTheSpeech() {
+        // The phone's recognizer can't run on the test emulator, so a stand-in engine "hears"
+        // a fixed sentence; what is checked is the sound decoding, the speech stretches and the timing.
+        val gap = asset("gap.mp4")
+        val pcm = kotlinx.coroutines.runBlocking { AudioDecoder.mono16k(context, Uri.fromFile(gap), 0, 3500) }!!
+        assertEquals(56_000, pcm.size)
+        val loud = pcm.copyOfRange(4_000, 12_000).maxOf { abs(it.toInt()) }
+        val quiet = pcm.copyOfRange(20_000, 36_000).maxOf { abs(it.toInt()) }
+        assertTrue("tone is loud ($loud) and the pause quiet ($quiet)", loud > 4_000 && quiet < 400)
+        val heardLengths = mutableListOf<Int>()
+        val engine = object : SpeechEngine {
+            override suspend fun transcribe(samples: ShortArray, language: String): String {
+                heardLengths += samples.size
+                return "مرحبا بيكم في الريلز"
+            }
+        }
+        val clip = Clip("g", Uri.fromFile(gap).toString(), 3500, 320, 240)
+        val t = Timeline(clips = listOf(clip), aspectId = "9:16", modeId = "crop")
+        val r = kotlinx.coroutines.runBlocking { CaptionMaker.make(context, t, engine, "ar-EG") { } }!!
+        Log.i(TAG, "caption lines ${r.lines} from $heardLengths")
+        assertEquals("two stretches of speech", 2, heardLengths.size)
+        assertEquals(2, r.lines.size)
+        assertTrue("first line during the first tone: ${r.lines[0]}", r.lines[0].startMs < 200 && r.lines[0].endMs in 900L..1_300L)
+        assertTrue("second line during the second tone: ${r.lines[1]}", r.lines[1].startMs in 2_300L..2_700L)
+        var n = 0
+        val withCaptions = TimelineOps.setCaptions(t, r.lines, com.reelspro.core.CaptionStyle.BOX, { "c${n++}" })
+        val out = export(withCaptions, "export-test-captions.mp4")
+        assertTrue("exported", out.length() > 0)
     }
 
     private companion object { const val TAG = "ExportTest" }

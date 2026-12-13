@@ -90,6 +90,7 @@ const val START_MUSIC = "music"
 const val START_TEXT = "text"
 const val START_EFFECTS = "effects"
 const val START_COLOR = "color"
+const val START_CAPTIONS = "captions"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,6 +112,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                 START_TEXT -> tool = EditorTool.TEXT
                 START_EFFECTS -> tool = EditorTool.CLIP
                 START_COLOR -> tool = EditorTool.COLOR
+                START_CAPTIONS -> tool = EditorTool.TEXT
             }
         }
     }
@@ -131,6 +133,14 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.startRecording() else vm.showMessage(EditorMessage.MIC_DENIED)
     }
+    val captionsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.makeCaptions() else vm.showMessage(EditorMessage.CAPTIONS_MIC)
+    }
+    // The phone's speech recognition only works for apps allowed to use the microphone.
+    val onCaptions: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.makeCaptions()
+        else captionsPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
     val onRecord: () -> Unit = {
         when {
             ui.recording -> vm.stopRecording()
@@ -149,6 +159,7 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
         when (it) {
             EditorMessage.SILENCE_REMOVED -> stringResource(R.string.msg_silence_removed, Formatting.time(ui.messageArg))
             EditorMessage.RANGE_DELETED -> stringResource(R.string.msg_range_deleted, Formatting.time(ui.messageArg))
+            EditorMessage.CAPTIONS_DONE -> stringResource(R.string.msg_captions_done, ui.messageArg.toInt())
             else -> stringResource(
                 when (it) {
                     EditorMessage.SPLIT_TOO_CLOSE -> R.string.msg_split_too_close
@@ -163,7 +174,14 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     EditorMessage.NO_SOUND -> R.string.msg_no_sound
                     EditorMessage.RANGE_TOO_SHORT -> R.string.msg_range_short
                     EditorMessage.RANGE_ALL -> R.string.msg_range_all
-                    EditorMessage.SILENCE_REMOVED, EditorMessage.RANGE_DELETED -> R.string.msg_no_silence // handled above
+                    EditorMessage.CAPTIONS_NONE -> R.string.msg_captions_none
+                    EditorMessage.CAPTIONS_OLD_ANDROID -> R.string.msg_captions_old
+                    EditorMessage.CAPTIONS_UNAVAILABLE -> R.string.msg_captions_unavailable
+                    EditorMessage.CAPTIONS_MODEL -> R.string.msg_captions_model
+                    EditorMessage.CAPTIONS_FAILED -> R.string.msg_captions_failed
+                    EditorMessage.CAPTIONS_BUSY -> R.string.msg_captions_busy
+                    EditorMessage.CAPTIONS_MIC -> R.string.msg_captions_mic
+                    EditorMessage.SILENCE_REMOVED, EditorMessage.RANGE_DELETED, EditorMessage.CAPTIONS_DONE -> R.string.msg_no_silence // handled above
                 }
             )
         }
@@ -255,9 +273,10 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                         musicPicker.launch(arrayOf("audio/*"))
                     },
                     onRecord = onRecord,
+                    onCaptions = onCaptions,
                 )
             }
-            if (ui.busy || ui.silenceBusy) {
+            if (ui.busy || ui.silenceBusy || ui.captionsBusy) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -268,10 +287,21 @@ fun EditorScreen(projectId: Long, start: String? = null, onBack: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator()
                         if (ui.silenceBusy) Text(stringResource(R.string.silence_working))
+                        if (ui.captionsBusy) Text(stringResource(R.string.captions_working, (ui.captionsProgress * 100).toInt()))
                     }
                 }
             }
         }
+    }
+
+    if (ui.captionsAskOnline) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::dismissOnlineSpeech,
+            title = { Text(stringResource(R.string.captions_online_title)) },
+            text = { Text(stringResource(R.string.captions_online_text)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = vm::allowOnlineSpeech) { Text(stringResource(R.string.captions_online_yes)) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = vm::dismissOnlineSpeech) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
 
     if (showExport) {
@@ -303,6 +333,7 @@ private fun EditorContent(
     onPickLogo: () -> Unit,
     onPickMusic: () -> Unit,
     onRecord: () -> Unit,
+    onCaptions: () -> Unit,
 ) {
     val previewImage by vm.previewImage.collectAsStateWithLifecycle()
     val preview: @Composable (Modifier) -> Unit = { m ->
@@ -359,7 +390,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions)
                     }
                 }
             }
@@ -376,7 +407,7 @@ private fun EditorContent(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord)
+                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions)
                     }
                 }
             }
@@ -429,6 +460,7 @@ private fun ToolsPanel(
     onPickLogo: () -> Unit,
     onPickMusic: () -> Unit,
     onRecord: () -> Unit,
+    onCaptions: () -> Unit,
 ) {
     Row(
         Modifier
@@ -449,7 +481,7 @@ private fun ToolsPanel(
     }
     when (tool) {
         EditorTool.CLIP -> ClipPanel(vm, ui)
-        EditorTool.TEXT -> TextPanel(vm, ui)
+        EditorTool.TEXT -> TextPanel(vm, ui, onCaptions)
         EditorTool.AUDIO -> AudioPanel(vm, ui, onPickMusic, onRecord)
         EditorTool.LOGO -> LogoPanel(vm, ui, onPickLogo)
         EditorTool.COLOR -> ColorPanel(vm, ui)

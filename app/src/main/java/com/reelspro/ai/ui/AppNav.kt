@@ -35,6 +35,7 @@ import com.reelspro.ai.R
 import com.reelspro.ai.ReelsApp
 import com.reelspro.ai.ui.editor.EditorScreen
 import com.reelspro.ai.ui.editor.START_SILENCE
+import com.reelspro.ai.ui.editor.START_CAPTIONS
 import com.reelspro.ai.ui.highlights.HighlightsScreen
 import com.reelspro.ai.ui.home.HomeScreen
 import com.reelspro.core.HighlightMode
@@ -105,7 +106,7 @@ fun AppNav() {
         pendingStart = start
         picker.launch(
             PickVisualMediaRequest(
-                if (start == START_SILENCE) ActivityResultContracts.PickVisualMedia.VideoOnly
+                if (start == START_SILENCE || start == START_CAPTIONS) ActivityResultContracts.PickVisualMedia.VideoOnly
                 else ActivityResultContracts.PickVisualMedia.ImageAndVideo
             )
         )

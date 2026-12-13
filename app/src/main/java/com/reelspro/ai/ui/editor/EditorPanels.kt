@@ -372,12 +372,13 @@ private val backgrounds = listOf(0x00000000, 0x99000000.toInt(), 0xFFFFFFFF.toIn
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TextPanel(vm: EditorViewModel, ui: EditorUiState) {
+fun TextPanel(vm: EditorViewModel, ui: EditorUiState, onCaptions: () -> Unit) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val item = ui.selectedText
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CaptionsSection(vm, ui, onCaptions)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionButton(Icons.Filled.Add, stringResource(R.string.text_add)) { vm.pause(); adding = true }
             if (item != null) {

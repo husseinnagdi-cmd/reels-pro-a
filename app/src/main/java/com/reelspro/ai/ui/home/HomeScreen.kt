@@ -64,6 +64,7 @@ import com.reelspro.ai.data.ProjectEntity
 import com.reelspro.ai.data.editState
 import com.reelspro.ai.ui.common.ProjectThumb
 import com.reelspro.ai.ui.editor.START_COLOR
+import com.reelspro.ai.ui.editor.START_CAPTIONS
 import com.reelspro.ai.ui.editor.START_EFFECTS
 import com.reelspro.ai.ui.editor.START_MUSIC
 import com.reelspro.ai.ui.editor.START_SILENCE
@@ -100,6 +101,8 @@ fun HomeScreen(
             onClick = { onFindMoments(MomentsKind.MOMENTS) }, subtitle = stringResource(R.string.feature_highlights_desc)),
         Feature(R.string.feature_football, Icons.Filled.SportsSoccer, phase = null,
             onClick = { onFindMoments(MomentsKind.FOOTBALL) }, subtitle = stringResource(R.string.feature_football_desc)),
+        Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = null,
+            onClick = { onStartWith(START_CAPTIONS) }, subtitle = stringResource(R.string.feature_captions_desc)),
         Feature(R.string.feature_silence, Icons.AutoMirrored.Filled.VolumeOff, phase = null,
             onClick = { onStartWith(START_SILENCE) }, subtitle = stringResource(R.string.feature_silence_desc)),
         Feature(R.string.feature_music, Icons.Filled.MusicNote, phase = null,
@@ -114,7 +117,6 @@ fun HomeScreen(
             subtitle = stringResource(R.string.projects_count, projects.size)),
     )
     val upcoming = listOf(
-        Feature(R.string.feature_captions, Icons.Filled.Subtitles, phase = 3),
         Feature(R.string.feature_thumbnail, Icons.Filled.Image, phase = 6),
         Feature(R.string.feature_templates, Icons.Filled.Dashboard, phase = 6),
     )

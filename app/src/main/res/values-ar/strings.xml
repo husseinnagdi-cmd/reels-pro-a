@@ -268,4 +268,32 @@
     <string name="msg_range_deleted">اتحذف %1$s</string>
     <string name="msg_range_short">الجزء المحدد قصير جدًا.</string>
     <string name="msg_range_all">كده هيتحذف الفيديو كله.</string>
+
+    <!-- الترجمة التلقائية -->
+    <string name="feature_captions_desc">الكلام اللي بتقوله يتحوّل لترجمة متزامنة</string>
+    <string name="captions_title">ترجمة تلقائية</string>
+    <string name="captions_language">لغة الكلام</string>
+    <string name="captions_lang_eg">عربي مصري</string>
+    <string name="captions_lang_ar">عربي</string>
+    <string name="captions_lang_en">إنجليزي</string>
+    <string name="captions_style">الشكل</string>
+    <string name="captions_style_box">خلفية غامقة</string>
+    <string name="captions_style_yellow">أصفر</string>
+    <string name="captions_style_plain">بسيط</string>
+    <string name="captions_make">اعمل الترجمة</string>
+    <string name="captions_redo">اعملها تاني</string>
+    <string name="captions_clear">امسح الترجمة</string>
+    <string name="captions_working">بسمع الكلام… %1$d%%</string>
+    <string name="captions_hint">بتستخدم التعرف على الكلام اللي في موبايلك (أندرويد 13 أو أحدث). كل سطر تقدر تعدّله أو تحرّكه زي أي نص، والتراجع بيشيلها.</string>
+    <string name="captions_online_title">أستخدم التعرف على الكلام أونلاين؟</string>
+    <string name="captions_online_text">موبايلك مفيهوش تعرف على الكلام من غير نت للغة دي. خدمة الكلام في الموبايل تقدر تعملها، بس ممكن تبعت صوت الفيديو للشركة بتاعتها (غالبًا جوجل) عشان تحوّله لكلام. مفيش حاجة تانية بتتبعت.</string>
+    <string name="captions_online_yes">اسمح المرة دي</string>
+    <string name="msg_captions_done">اتضاف %1$d سطر ترجمة</string>
+    <string name="msg_captions_none">مفيش كلام اتعرف عليه. اتأكد من اللغة.</string>
+    <string name="msg_captions_old">الترجمة التلقائية محتاجة أندرويد 13 أو أحدث.</string>
+    <string name="msg_captions_unavailable">الموبايل ده مفيهوش خدمة تعرف على الكلام. تثبيت أو تحديث تطبيق Google بيضيفها.</string>
+    <string name="msg_captions_model">الموبايل بينزّل حزمة الكلام للغة دي. جرّب تاني بعد كام دقيقة.</string>
+    <string name="msg_captions_failed">التعرف على الكلام وقف بخطأ. جرّب تاني.</string>
+    <string name="msg_captions_busy">التعرف على الكلام مشغول. جرّب تاني بعد شوية.</string>
+    <string name="msg_captions_mic">التعرف على الكلام محتاج إذن الميكروفون، مع إن مفيش حاجة بتتسجل.</string>
 </resources>
