@@ -30,6 +30,27 @@ jobs:
           chmod +x gradlew
           ./gradlew :core:test --stacktrace
 
+      # One signing key kept in this repository's private Actions cache (never in the code),
+      # so every APK from here installs over the previous one as an update.
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.reelspro-signing
+          key: reelspro-sideload-key-v1
+
+      - name: Create signing key if missing
+        run: |
+          mkdir -p ~/.reelspro-signing
+          if [ ! -f ~/.reelspro-signing/release.jks ]; then
+            openssl rand -base64 24 | tr -d '\n' > ~/.reelspro-signing/pw
+            keytool -genkeypair -keystore ~/.reelspro-signing/release.jks -storetype PKCS12 -alias reelspro \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Reels Pro AI" \
+              -storepass "$(cat ~/.reelspro-signing/pw)" -keypass "$(cat ~/.reelspro-signing/pw)"
+          fi
+          echo "SIDELOAD_KEYSTORE=$HOME/.reelspro-signing/release.jks" >> "$GITHUB_ENV"
+          echo "::add-mask::$(cat ~/.reelspro-signing/pw)"
+          echo "SIDELOAD_PASSWORD=$(cat ~/.reelspro-signing/pw)" >> "$GITHUB_ENV"
+
       - name: Build debug and release APKs
         run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
 

@@ -13,10 +13,26 @@ android {
         applicationId = "com.reelspro.ai"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
+        // Every CI build gets a higher number, so a new APK installs over the old one.
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "0.9.0"
         vectorDrawables { useSupportLibrary = true }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // On GitHub the release APK is signed with one fixed key from the Actions cache (see the
+    // workflow), so updates install over each other. Locally it falls back to the debug key.
+    val sideloadStore = System.getenv("SIDELOAD_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    val sideloadPassword = System.getenv("SIDELOAD_PASSWORD")
+    if (sideloadStore != null && sideloadPassword != null) {
+        signingConfigs {
+            create("sideload") {
+                storeFile = sideloadStore
+                storePassword = sideloadPassword
+                keyAlias = "reelspro"
+                keyPassword = sideloadPassword
+            }
+        }
     }
 
     buildTypes {
@@ -24,7 +40,7 @@ android {
             // Not minified yet (phase 7 will tune R8). Signed with the debug key so the
             // release APK built by CI is installable for testing; replace for store upload.
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("sideload") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
