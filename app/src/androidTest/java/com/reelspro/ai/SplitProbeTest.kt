@@ -7,7 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
-import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.common.util.Size
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
