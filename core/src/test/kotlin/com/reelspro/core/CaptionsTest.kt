@@ -73,4 +73,18 @@ class CaptionsTest {
         assertEquals(false, t.clips[0].enhanceVoice)
         assertEquals(5000L, t.totalMs)
     }
+
+    @Test
+    fun speechSpansFollowPausesAndStayShort() {
+        // 20 ms windows: 2 s speech, 1 s pause, 30 s speech with a quieter dip at 20 s.
+        val levels = (List(100) { 0.2f } + List(50) { 0.001f } + List(1500) { if (it in 840..850) 0.02f else 0.2f }).toFloatArray()
+        val spans = CaptionMath.speechSpans(levels, 20)
+        assertEquals(0L, spans[0].startMs)
+        assertTrue(spans[0].endMs in 2_000L..2_200L, "${spans[0]}")
+        assertTrue(spans.all { it.lengthMs <= CaptionMath.MAX_SPAN_MS }, "$spans")
+        assertTrue(spans.drop(1).first().startMs in 2_800L..3_000L, "$spans")
+        // The long stretch is cut at the dip (about 3 s + 16.8 s).
+        assertTrue(spans.any { kotlin.math.abs(it.endMs - 19_800) <= 220 }, "$spans")
+        assertEquals(33_000L, spans.last().endMs)
+    }
 }

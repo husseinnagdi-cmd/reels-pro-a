@@ -96,4 +96,40 @@ object CaptionMath {
             if (end - start < TimelineOps.MIN_TEXT_MS) null else s.copy(startMs = start, endMs = end)
         }
     }
+
+    /** A recognizer gets at most this much sound at once. */
+    const val MAX_SPAN_MS = 12_000L
+
+    /** Shorter bits of sound are clicks, not words. */
+    const val MIN_SPAN_MS = 300L
+
+    /**
+     * Stretches with speech, in ms from the start of [levels] (RMS windows of [windowMs]), cut at
+     * pauses and then at the quietest moment so none is longer than [maxMs]. Each one is sent to
+     * speech recognition on its own and its words are timed inside it.
+     */
+    fun speechSpans(levels: FloatArray, windowMs: Int, maxMs: Long = MAX_SPAN_MS): List<MsRange> {
+        if (levels.isEmpty()) return emptyList()
+        val total = levels.size.toLong() * windowMs
+        val pauses = SilenceMath.silences(
+            levels, windowMs,
+            SilenceSettings(thresholdDb = -42f, minSilenceMs = 350L, paddingMs = 120L, minSoundMs = 150L),
+        )
+        val out = mutableListOf<MsRange>()
+        for (span in SilenceMath.keep(MsRange(0, total), pauses)) {
+            var s = span.startMs
+            while (span.endMs - s > maxMs) {
+                // Cut at the quietest window in the second half of the allowed length.
+                val from = ((s + maxMs / 2) / windowMs).toInt()
+                val to = (((s + maxMs) / windowMs).toInt()).coerceAtMost(levels.size - 1)
+                var q = from
+                for (i in from..to) if (levels[i] < levels[q]) q = i
+                val cut = q.toLong() * windowMs
+                out += MsRange(s, cut)
+                s = cut
+            }
+            out += MsRange(s, span.endMs)
+        }
+        return out.filter { it.lengthMs >= MIN_SPAN_MS }
+    }
 }

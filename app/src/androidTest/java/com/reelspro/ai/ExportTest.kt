@@ -410,7 +410,7 @@ class ExportTest {
         assertTrue("about 0.9 s found: ${found[0]}", abs(found[0].timeline.lengthMs - 900) <= 120)
         val cut = TimelineOps.cut(t, found.groupBy({ it.clipIndex }, { it.source }), { "x1" })!!
         // Then delete a part that crosses from the first clip into the second.
-        val from = cut.timeline.startOf(1) - 500
+        val from = cut.timeline.startOf(cut.timeline.clips.indexOfFirst { it.id == "b" }) - 500
         val del = TimelineOps.deleteRange(cut.timeline, from, from + 1000, { "x2" })!!
         val expected = del.timeline.totalMs
         assertTrue("total ${t.totalMs} -> $expected", abs(t.totalMs - found[0].timeline.lengthMs - 1000 - expected) <= 60)
