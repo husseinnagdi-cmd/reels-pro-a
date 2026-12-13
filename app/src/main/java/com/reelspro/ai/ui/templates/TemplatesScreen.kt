@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Slideshow
@@ -159,5 +159,5 @@ private fun iconOf(t: ReelTemplate) = when (t) {
     ReelTemplate.SLIDESHOW -> Icons.Filled.Slideshow
     ReelTemplate.TITLE_INTRO -> Icons.Filled.Title
     ReelTemplate.BEFORE_AFTER -> Icons.Filled.Compare
-    ReelTemplate.TOP_LIST -> Icons.AutoMirrored.Filled.FormatListNumbered
+    ReelTemplate.TOP_LIST -> Icons.Filled.FormatListNumbered
 }
