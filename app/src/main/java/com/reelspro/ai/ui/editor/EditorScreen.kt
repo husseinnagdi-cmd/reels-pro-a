@@ -418,14 +418,12 @@ private fun EditorContent(
                     timelineArea()
                 }
                 if (ui.toolsVisible) {
-                    Column(
-                        Modifier
-                            .width(380.dp)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp)
-                    ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
+                    Column(Modifier.width(380.dp).fillMaxHeight().padding(12.dp)) {
+                        // The tool tabs stay put; only the tool under them scrolls.
+                        ToolTabs(tool, onTool)
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
+                        }
                     }
                 }
             }
@@ -435,14 +433,11 @@ private fun EditorContent(
                 PlaybackRow(ui, vm::togglePlay)
                 timelineArea()
                 if (ui.toolsVisible) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(250.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
+                    Column(Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        ToolTabs(tool, onTool)
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), enabled = true)) {
+                            ToolsPanel(vm, ui, tool, onTool, onPickLogo, onPickMusic, onRecord, onCaptions, onPickLower)
+                        }
                     }
                 }
             }
@@ -487,21 +482,11 @@ private fun PlaybackRow(ui: EditorUiState, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ToolsPanel(
-    vm: EditorViewModel,
-    ui: EditorUiState,
-    tool: EditorTool,
-    onTool: (EditorTool) -> Unit,
-    onPickLogo: () -> Unit,
-    onPickMusic: () -> Unit,
-    onRecord: () -> Unit,
-    onCaptions: () -> Unit,
-    onPickLower: () -> Unit,
-) {
+private fun ToolTabs(tool: EditorTool, onTool: (EditorTool) -> Unit) {
     Row(
         Modifier
             .horizontalScroll(rememberScrollState())
-            .padding(bottom = 10.dp),
+            .padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ToolTab(Icons.Filled.ContentCut, stringResource(R.string.tool_clip), tool == EditorTool.CLIP, Modifier.testTag("toolClip")) { onTool(EditorTool.CLIP) }
@@ -514,6 +499,20 @@ private fun ToolsPanel(
         ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS, Modifier.testTag("toolCanvas")) { onTool(EditorTool.CANVAS) }
         ToolTab(Icons.Filled.Insights, stringResource(R.string.tool_assist), tool == EditorTool.ASSIST, Modifier.testTag("toolAssist")) { onTool(EditorTool.ASSIST) }
     }
+}
+
+@Composable
+private fun ToolsPanel(
+    vm: EditorViewModel,
+    ui: EditorUiState,
+    tool: EditorTool,
+    onTool: (EditorTool) -> Unit,
+    onPickLogo: () -> Unit,
+    onPickMusic: () -> Unit,
+    onRecord: () -> Unit,
+    onCaptions: () -> Unit,
+    onPickLower: () -> Unit,
+) {
     if (ui.silenceReview != null) {
         SilenceReviewPanel(vm, ui)
         return

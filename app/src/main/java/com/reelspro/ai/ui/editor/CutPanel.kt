@@ -247,7 +247,7 @@ fun CutPanel(vm: EditorViewModel, ui: EditorUiState) {
                 OutlinedButton(onClick = { vm.scrubCut(ui.positionMs - 1_000) }) { Text(stringResource(R.string.cut_back_sec)) }
                 OutlinedButton(onClick = { vm.stepFrames(-1) }, modifier = Modifier.testTag("cutFrameBack")) { Text(stringResource(R.string.cut_back_frame)) }
                 OutlinedButton(onClick = { vm.stepFrames(1) }, modifier = Modifier.testTag("cutFrameFwd")) { Text(stringResource(R.string.cut_fwd_frame)) }
-                OutlinedButton(onClick = { vm.scrubCut(ui.positionMs + 1_000) }) { Text(stringResource(R.string.cut_fwd_sec)) }
+                OutlinedButton(onClick = { vm.scrubCut(ui.positionMs + 1_000) }, modifier = Modifier.testTag("cutFwdSec")) { Text(stringResource(R.string.cut_fwd_sec)) }
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

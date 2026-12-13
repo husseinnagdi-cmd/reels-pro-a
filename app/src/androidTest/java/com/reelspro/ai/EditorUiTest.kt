@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
@@ -95,13 +96,15 @@ class EditorUiTest {
         rule.waitForIdle()
         scrubber.performTouchInput { swipeRight() }
         rule.waitForIdle()
+        // Back to the start, then mark 1 s to 2 s and delete it.
+        repeat(3) { scrubber.performTouchInput { swipeRight() }; rule.waitForIdle() }
+        tap("cutFwdSec")
         tap("cutStartHere")
         tap("cutFrameFwd")
-        scrubber.performTouchInput { swipeLeft() }
-        rule.waitForIdle()
+        tap("cutFwdSec")
         tap("cutEndHere")
         tap("cutDelete")
-        Thread.sleep(500)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("cutDelete").fetchSemanticsNodes().isEmpty() }
 
         // Every other tool, then back to the cut through the clip tool's button.
         for (tool in listOf("toolClip", "toolSplit", "toolText", "toolAudio", "toolLogo", "toolColor", "toolCanvas", "toolAssist")) {
