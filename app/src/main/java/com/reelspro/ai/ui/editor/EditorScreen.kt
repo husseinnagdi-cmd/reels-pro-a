@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.MusicNote
@@ -82,7 +83,7 @@ import com.reelspro.ai.ui.common.shareVideo
 import com.reelspro.ai.ui.theme.RpColors
 import com.reelspro.core.Formatting
 
-enum class EditorTool { CLIP, TEXT, AUDIO, LOGO, COLOR, CANVAS }
+enum class EditorTool { CLIP, TEXT, AUDIO, LOGO, COLOR, CANVAS, ASSIST }
 
 /** Home-screen shortcuts that open the editor on one tool. */
 const val START_SILENCE = "silence"
@@ -477,6 +478,7 @@ private fun ToolsPanel(
         ToolTab(Icons.AutoMirrored.Filled.BrandingWatermark, stringResource(R.string.tool_logo), tool == EditorTool.LOGO) { onTool(EditorTool.LOGO) }
         ToolTab(Icons.Filled.Palette, stringResource(R.string.tool_color), tool == EditorTool.COLOR) { onTool(EditorTool.COLOR) }
         ToolTab(Icons.Filled.AspectRatio, stringResource(R.string.tool_canvas), tool == EditorTool.CANVAS) { onTool(EditorTool.CANVAS) }
+        ToolTab(Icons.Filled.Insights, stringResource(R.string.tool_assist), tool == EditorTool.ASSIST) { onTool(EditorTool.ASSIST) }
     }
     if (ui.silenceReview != null) {
         SilenceReviewPanel(vm, ui)
@@ -489,5 +491,6 @@ private fun ToolsPanel(
         EditorTool.LOGO -> LogoPanel(vm, ui, onPickLogo)
         EditorTool.COLOR -> ColorPanel(vm, ui)
         EditorTool.CANVAS -> CanvasPanel(vm, ui)
+        EditorTool.ASSIST -> AssistPanel(vm, ui)
     }
 }

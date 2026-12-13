@@ -142,6 +142,10 @@ data class EditorUiState(
     val captionStyle: CaptionStyle = CaptionStyle.BOX,
     val captionsBusy: Boolean = false,
     val followBusy: Boolean = false,
+    val reviewBusy: Boolean = false,
+    val review: com.reelspro.core.ReelReview? = null,
+    val titleIdeas: List<String> = emptyList(),
+    val hashtagIdeas: List<String> = emptyList(),
     val followProgress: Float = 0f,
     val captionsProgress: Float = 0f,
     /** Waiting for the user to allow the phone's online speech service. */
@@ -1091,6 +1095,37 @@ class EditorViewModel(
             val byId = t.clips.zip(paths).associate { (c, p) -> c.id to p }
             _ui.update { it.copy(followBusy = false, message = EditorMessage.FOLLOW_DONE) }
             commit(cur.copy(modeId = FrameMode.CROP.id, clips = cur.clips.map { c -> byId[c.id]?.let { c.copy(follow = it) } ?: c }))
+        }
+    }
+
+    /** Reel check and title/hashtag ideas; measures the pauses on the phone first. */
+    fun reviewReel() {
+        val start = _ui.value
+        if (start.reviewBusy || start.timeline.clips.isEmpty()) return
+        _ui.update { it.copy(reviewBusy = true) }
+        viewModelScope.launch {
+            val t = start.timeline
+            var silent = 0L
+            var measured = true
+            for (c in t.clips) {
+                if (c.isImage || !c.hasAudio) continue
+                val levels = levelsOf(c)
+                if (levels == null) { measured = false; continue }
+                silent += (SilenceMath.silences(levels, SilenceMath.WINDOW_MS, SilenceSettings()).sumOf { it.endMs - it.startMs } / c.speed).toLong()
+            }
+            val share = if (measured && t.totalMs > 0) (silent.toFloat() / t.totalMs).coerceIn(0f, 1f) else null
+            val review = com.reelspro.core.ReelReviewer.review(t, share)
+            val captionLines = t.texts.filter { it.caption }.sortedBy { it.startMs }.map { it.text }
+            val words = (captionLines + t.texts.filter { !it.caption }.map { it.text }).joinToString(" ")
+            val keys = com.reelspro.core.ContentIdeas.keywords(words)
+            _ui.update {
+                it.copy(
+                    reviewBusy = false,
+                    review = review,
+                    titleIdeas = com.reelspro.core.ContentIdeas.titles(captionLines, keys),
+                    hashtagIdeas = if (keys.isEmpty()) emptyList() else com.reelspro.core.ContentIdeas.hashtags(keys.take(5), listOf("reels", "ريلز")),
+                )
+            }
         }
     }
 
