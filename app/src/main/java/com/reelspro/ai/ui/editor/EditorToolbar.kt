@@ -11,16 +11,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.FirstPage
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
@@ -95,20 +95,20 @@ fun EditorToolbar(
         Focus.TEXT -> listOf(
             back,
             Item(Icons.Filled.Edit, R.string.bar_edit, "barTextEdit", on = tool == EditorTool.TEXT) { open(EditorTool.TEXT) },
-            Item(Icons.Filled.FirstPage, R.string.bar_start_here, "barTextStart", onClick = vm::setTextStartAtPlayhead),
-            Item(Icons.Filled.LastPage, R.string.bar_end_here, "barTextEnd", onClick = vm::setTextEndAtPlayhead),
+            Item(Icons.AutoMirrored.Filled.FirstPage, R.string.bar_start_here, "barTextStart", onClick = vm::setTextStartAtPlayhead),
+            Item(Icons.AutoMirrored.Filled.LastPage, R.string.bar_end_here, "barTextEnd", onClick = vm::setTextEndAtPlayhead),
             Item(Icons.Filled.Delete, R.string.action_delete, "barTextDelete") { vm.deleteText(); onFocus(Focus.NONE) },
         )
         Focus.AUDIO -> listOf(
             back,
             Item(Icons.Filled.Edit, R.string.bar_edit, "barAudioEdit", on = tool == EditorTool.AUDIO) { open(EditorTool.AUDIO) },
-            Item(Icons.Filled.FirstPage, R.string.bar_start_here, "barAudioStart", onClick = vm::setAudioStartAtPlayhead),
+            Item(Icons.AutoMirrored.Filled.FirstPage, R.string.bar_start_here, "barAudioStart", onClick = vm::setAudioStartAtPlayhead),
             Item(Icons.Filled.Delete, R.string.action_delete, "barAudioDelete") { vm.deleteAudio(); onFocus(Focus.NONE) },
         )
         Focus.LOWER -> listOf(
             back,
             Item(Icons.Filled.Edit, R.string.bar_edit, "barLowerEdit", on = tool == EditorTool.SPLIT) { open(EditorTool.SPLIT) },
-            Item(Icons.Filled.FirstPage, R.string.bar_move_here, "barLowerMove", onClick = vm::moveLowerToPlayhead),
+            Item(Icons.AutoMirrored.Filled.FirstPage, R.string.bar_move_here, "barLowerMove", onClick = vm::moveLowerToPlayhead),
             Item(Icons.Filled.Delete, R.string.action_delete, "barLowerDelete") { vm.removeLower(); onFocus(Focus.NONE) },
         )
         Focus.DRAWING -> listOf(

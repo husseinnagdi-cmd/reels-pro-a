@@ -357,6 +357,7 @@ private fun Lane(
                     .background(Color.White.copy(alpha = 0.08f))
                     .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
                     .clickable(onClick = onEmpty)
+                    .let { if (tag != null) it.testTag(tag + "Add") else it }
                     .padding(horizontal = 10.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,

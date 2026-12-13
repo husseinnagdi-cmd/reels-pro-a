@@ -152,7 +152,7 @@ class EditorUiTest {
             gone("toolPanel")
         }
         // An empty lane opens its tool.
-        tap("laneText")
+        tap("laneTextAdd")
         waitTag("toolPanel")
         press("panelDone")
         gone("toolPanel")
